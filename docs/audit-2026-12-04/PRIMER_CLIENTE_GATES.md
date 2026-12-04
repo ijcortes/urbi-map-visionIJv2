@@ -15,10 +15,10 @@ Fuente de hallazgos: `docs/audit-2026-12-04/00-CONSOLIDADO.md` y los reportes 01
 - [x] ✔ `asignar_zona_admin`: `meses` 1–60, `precio_mensual` > 0, zona validada (422). Test `test_zonacreate_rechaza_meses_y_precio_no_positivos` (verificado a nivel de modelo/servicio, no por HTTP).
 
 ### G2 — Leads llegan al cliente (lo que paga)
-- [ ] La zona pagada gana sobre el slot gratis de la casa en el asignador (hoy `seed_gratis` llena todos los barrios).
-- [ ] "Visita solicitada" realmente crea la visita en listings propios (`ListingDrawer.tsx`, sin POST cuando `listing.url` es null) y valida fecha futura, zona horaria y contacto.
-- [ ] El realtor recibe aviso (email/WhatsApp) de lead nuevo en su zona, con recordatorio 12 h y reasignación 24 h.
-- [ ] Una agencia no puede cancelar visitas de otra; el `agent_id` del cliente no se honra para cualquier slot.
+- [x] ✔ La zona pagada gana sobre el slot gratis: `siguiente_realtor` rota solo entre pagos si existen; el asignador prueba pago → patrocinadores → gratis de la casa → pool. DEV (barrio 236, tx con rollback, script scratchpad `g2_verify.py`): con slot gratis + pago, 4 rotaciones → siempre el pagador. Tests `test_rotacion_pago_gana_sobre_gratis`, `test_solo_pago_devuelve_none_si_solo_hay_gratis`.
+- [x] ✔ "Visita solicitada" crea la visita en listing propio: el drawer ya manda `fav_key` (= id) cuando `url` es null. DEV: `crear_visita` sobre listing propio → fila `pendiente` ruteada al agente del listing (`g2_visita.py`, fila borrada). Backend ahora valida fecha futura (≤1 año, sin zona = hora de Medellín) y contacto (teléfono ≥7 dígitos o sesión) → 422. Tests `test_visitas_validacion.py`.
+- [x] ✔ Aviso al realtor de lead nuevo: ya existía email al asignar (intake y visita); recordatorio 12 h y reasignación 24 h de visitas en cron `visita_followup` (cada 30 min, `Dockerfile.cron`) y 24 h de intakes en `sweep_asignados`. *Falta (GHL/WhatsApp): canal WhatsApp del aviso → va en prompt GHL, no construido.*
+- [x] ✔ Ajeno: `agent_id` del cliente solo se honra si el slot es de la zona del inmueble (`_VISITA_SLOT_AGENT_SQL`; DEV: en su zona → agente, en otra zona → None). `PATCH /realtor/visitas/{id}` ya no deja que otra agencia patrocinadora cambie el estado de una visita asignada a otro agente.
 
 ### G3 — Onboarding del realtor
 - [ ] Registro → aprobación admin → dashboard probado de punta a punta con `realtor.dev` / `admin.dev`.
