@@ -434,7 +434,7 @@ async def submit_negocio(
     from api.utils import ghl_client
     ghl_client.spawn(ghl_client.sync_contact_safe(
         current_user.get("email"), body.nombre, body.telefono or body.whatsapp,
-        ["negocio-local", "negocio-pendiente"], "mi-negocio"))
+        ["local-business", "pending-business"], "my-business"))
     from api.utils.email import notify_admin_negocio
     ghl_client.spawn(notify_admin_negocio("Negocio nuevo pendiente de aprobar", body.nombre,
                                           current_user.get("email") or "", body.telefono or body.whatsapp or "",

@@ -24,7 +24,7 @@ from api.dependencies import get_current_user
 from api.schemas.intake_cuestionario import DECLARACIONES_KEYS, cuestionario_para
 from api.services.asignador_service import asignar_intake
 from api.services.intake_service import _aplica, get_or_create_owner
-from api.services.listing_service import datos_minimos_completos
+from api.services.listing_service import TRANSICIONES_VALIDAS, datos_minimos_completos
 from api.utils import ghl_client
 from api.utils.email import ADMIN_EMAIL, _wrap, esc, send_email
 from api.utils.storage import read_upload_bounded, upload_file
@@ -561,6 +561,9 @@ async def _owner_de_listing(pool, listing_id: str, user_id: int) -> None:
 
 # ── PATCH /{listing_id} ────────────────────────────────────────────────────────
 
+PRECIO_MAX_COP = 100_000_000_000  # tope razonable (100 mil millones COP)
+
+
 @router.patch("/{listing_id}")
 async def actualizar_listing(
     listing_id: str,
@@ -571,6 +574,17 @@ async def actualizar_listing(
 ):
     pool = get_pool()
     await _owner_de_listing(pool, listing_id, current_user["id"])
+    actual = await pool.fetchrow(
+        "SELECT estado::text AS estado, verificado FROM listing WHERE id = $1", listing_id,
+    )
+
+    if precio_cop is not None and not (0 < precio_cop <= PRECIO_MAX_COP):
+        raise HTTPException(422, "Precio inválido")
+    if estado is not None and estado not in ("publicado", "pausado"):
+        raise HTTPException(422, "Estado no permitido")
+
+    # Un listing publicado que cambia precio/descripción vuelve a moderación.
+    remoderar = actual["estado"] == "publicado" and (precio_cop is not None or descripcion is not None)
 
     updates: list[str] = []
     params: list = []
@@ -580,7 +594,16 @@ async def actualizar_listing(
         updates.append(f"precio = ${idx}"); params.append(precio_cop); idx += 1
     if descripcion is not None:
         updates.append(f"descripcion = ${idx}"); params.append(descripcion); idx += 1
-    if estado is not None and estado in ("publicado", "pausado"):
+    if remoderar:
+        updates.append("estado = 'en_revision'::listing_estado")
+        updates.append("verificado = FALSE")
+    elif estado is not None:
+        # Solo publicado<->pausado; nunca desde en_revision/rechazado/cerrado/borrador.
+        # Reanudar exige listing ya verificado (el dueño no se auto-aprueba).
+        if estado not in TRANSICIONES_VALIDAS.get(actual["estado"], frozenset()) or (
+            estado == "publicado" and not actual["verificado"]
+        ):
+            raise HTTPException(409, f"Transición no permitida: {actual['estado']} → {estado}")
         updates.append(f"estado = ${idx}::listing_estado"); params.append(estado); idx += 1
 
     if not updates:

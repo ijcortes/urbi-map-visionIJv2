@@ -6,10 +6,10 @@ Fecha: 2026-11-13. Método: llamadas reales a `ghl_client` (9 contactos test, ta
 
 | Persona | Punto de captura | ¿Llega a GHL hoy? | Tags |
 |---|---|---|---|
-| Realtor | /agentes/registro, suscripciones | Sí (Contact+tag) | agent, agent-{estado} |
-| Embajador (barrio guía) | /embajador | Sí | referidor, referidor-embajador |
-| Afiliado | /afiliado | Sí | referidor, referidor-afiliado |
-| Extranjero / Local (comprador, arrendatario) | Drawer "agendar visita" | Sí, + nota con intención/presupuesto/crédito | visita-solicitada |
+| Realtor | /agentes/registro, suscripciones | Sí (Contact+tag) | agent, agent-{active|pending|rejected} |
+| Embajador (barrio guía) | /embajador | Sí | referrer, referrer-ambassador |
+| Afiliado | /afiliado | Sí | referrer, referrer-affiliate |
+| Extranjero / Local (comprador, arrendatario) | Drawer "agendar visita" | Sí, + nota con intención/presupuesto/crédito | visit-requested |
 | Negocio | /negocios/unirse (`leads_negocio`) | **No** (solo DB) | — |
 | Pasante EAFIT | /pasantias | **No** | — |
 | Newsletter / registro | /suscribirse, /register | **No** | — |
@@ -26,7 +26,7 @@ Los 9 contactos test quedaron con 1 nota cada uno (los 5 "No" se simularon a man
 1. Crear pipelines en GHL (Realtors, Negocios, Compradores/Visitas, Embajadores) — 30 min, es del lado GHL.
 2. Cablear los 5 puntos sin sync (negocio, pasantía, suscripción/registro, reclamo, solicitud-agente) con `upsert_contact` + tag de origen — 2–3 h.
 3. Crear oportunidad por evento de alto valor (visita, aplicación de negocio, realtor pago) — 2 h tras el paso 1.
-4. Tags de segmentación faltantes: `extranjero` vs `local` (derivable de teléfono/idioma/país), `propietario`, `negocio-local`, `pasante`.
+4. Tags de segmentación faltantes: `extranjero` vs `local` (derivable de teléfono/idioma/país), `propietario`, `local-business`, `pasante`.
 5. Recortar scopes del token a los usados y rotarlo.
 
 ### UX / psicología / conversión (cambios chicos, alto impacto)
