@@ -41,7 +41,7 @@ async def sweep_asignados_vencidos(pool: Any) -> int:
     """
     async with pool.acquire() as conn:
         result = await conn.execute(
-            "UPDATE intake SET estado = 'en_pool', agent_id = NULL, updated_at = NOW() "
+            "UPDATE intake SET estado = 'en_pool', agent_id = NULL, recordatorio_at = NULL, updated_at = NOW() "
             "WHERE estado = 'asignado' AND updated_at < NOW() - make_interval(hours => $1)",
             ASIGNADO_TIMEOUT_HORAS,
         )
@@ -49,6 +49,26 @@ async def sweep_asignados_vencidos(pool: Any) -> int:
     if n:
         logger.info("sweep: %d intake(s) asignados vencidos devueltos al pool", n)
     return n
+
+
+RECORDATORIO_HORAS = int(os.getenv("ASIGNADO_RECORDATORIO_HORAS", "12"))
+
+
+async def recordar_asignados_pendientes(pool: Any) -> int:
+    """Aviso a las RECORDATORIO_HORAS (12 h) al realtor que aún no acepta el lead
+    asignado; una sola vez por asignación (intake.recordatorio_at). A las 24 h el
+    sweep lo devuelve al pool."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "UPDATE intake SET recordatorio_at = NOW() "
+            "WHERE estado = 'asignado' AND agent_id IS NOT NULL AND recordatorio_at IS NULL "
+            "AND updated_at < NOW() - make_interval(hours => $1) "
+            "RETURNING id, agent_id",
+            RECORDATORIO_HORAS,
+        )
+    for r in rows:
+        await _notificar_lead_asignado(r["agent_id"], r["id"], pool, recordatorio=True)
+    return len(rows)
 
 
 async def _reclamar(conn: Any, intake_id: Any, agent_id: Any, estado: str = "asignado") -> bool:
@@ -94,7 +114,7 @@ async def _owner_activo_de_agency(agency_id: str, pool: Any) -> Optional[str]:
     return row["agent_id"] if row else None
 
 
-async def _notificar_lead_asignado(agent_id: str, intake_id: str, pool: Any) -> None:
+async def _notificar_lead_asignado(agent_id: str, intake_id: str, pool: Any, recordatorio: bool = False) -> None:
     """Email al realtor: te llegó un lead nuevo. Best-effort — jamás tumba la
     asignación (el timeout de 48h es la red de seguridad si el aviso no llega)."""
     try:
@@ -118,7 +138,9 @@ async def _notificar_lead_asignado(agent_id: str, intake_id: str, pool: Any) -> 
         precio = f"${float(row['precio_esperado'] or 0):,.0f} COP"
         await send_email(
             row["email"],
-            f"Nuevo inmueble asignado en {row['barrio']} — acéptalo antes de {ASIGNADO_TIMEOUT_HORAS} h",
+            (f"Recordatorio: inmueble sin aceptar en {row['barrio']} — vuelve al pool en {ASIGNADO_TIMEOUT_HORAS - RECORDATORIO_HORAS} h"
+             if recordatorio else
+             f"Nuevo inmueble asignado en {row['barrio']} — acéptalo antes de {ASIGNADO_TIMEOUT_HORAS} h"),
             f"""
             <h3 style="color:#1D9E75">Te llegó un inmueble nuevo</h3>
             <p>Hola {esc(row['nombre'])}, un propietario publicó en tu zona patrocinada:</p>
@@ -158,30 +180,11 @@ async def asignar_intake(intake: Any, pool: Any) -> Dict[str, Any]:
         zona = await resolver_zona(intake.geom, pool)
         barrio_id = zona["barrio_id"]
 
-    # 1b. Realtor Preferido (slot activo en la zona): rotación round-robin.
-    try:
-        from api.services.realtor_preferido_service import siguiente_realtor
-        async with pool.acquire() as conn:
-            # Transacción: si el intake ya no está 'nuevo' el UPDATE no escribe y el
-            # avance del puntero de rotación se revierte (no se quema el turno).
-            async with conn.transaction():
-                elegido = await siguiente_realtor(conn, "barrio", str(barrio_id))
-                if elegido and not await _reclamar(conn, intake.id, elegido["id"]):
-                    return await _ya_procesado(intake, pool)
-        if elegido:
-            intake.agent_id = elegido["id"]
-            intake.estado = "asignado"
-            await _notificar_lead_asignado(elegido["id"], intake.id, pool)
-            return {"resultado": "asignado", "estado": "asignado",
-                    "agent_id": elegido["id"], "via": "realtor_preferido"}
-    except Exception:
-        logger.exception("Ruteo por slot falló; sigue a patrocinadores/pool")
-
-    # 2. Patrocinadores vigentes (ordenados por antigüedad; [0] = más antiguo).
+    # 2. Patrocinadores vigentes (zona pagada: tiene prioridad sobre cualquier slot) (ordenados por antigüedad; [0] = más antiguo).
     agencies = await patrocinadores_vigentes("barrio", barrio_id, pool)
     reparto = len(agencies) > 1  # informativo; TODO reparto: round-robin/tier/carga
 
-    # 3. Primera agency (por antigüedad) con owner activo gana. ESTADOS_ASIGNABLES
+    # 2b. Primera agency (por antigüedad) con owner activo gana. ESTADOS_ASIGNABLES
     #    filtra también la asignación directa, no solo el pool.
     for agency_id in agencies:
         owner_agent = await _owner_activo_de_agency(agency_id, pool)
@@ -201,6 +204,26 @@ async def asignar_intake(intake: Any, pool: Any) -> Dict[str, Any]:
             "owner activo (ESTADOS_ASIGNABLES=%s). Lead pasa a siguiente/pool.",
             agency_id, barrio_id, sorted(ESTADOS_ASIGNABLES),
         )
+
+    # 3. Realtor Preferido (slot activo en la zona, incluye el slot gratis de la casa):
+    #    rotación round-robin. Va DESPUÉS del patrocinio: la zona pagada gana (G2).
+    try:
+        from api.services.realtor_preferido_service import siguiente_realtor
+        async with pool.acquire() as conn:
+            # Transacción: si el intake ya no está 'nuevo' el UPDATE no escribe y el
+            # avance del puntero de rotación se revierte (no se quema el turno).
+            async with conn.transaction():
+                elegido = await siguiente_realtor(conn, "barrio", str(barrio_id))
+                if elegido and not await _reclamar(conn, intake.id, elegido["id"]):
+                    return await _ya_procesado(intake, pool)
+        if elegido:
+            intake.agent_id = elegido["id"]
+            intake.estado = "asignado"
+            await _notificar_lead_asignado(elegido["id"], intake.id, pool)
+            return {"resultado": "asignado", "estado": "asignado",
+                    "agent_id": elegido["id"], "via": "realtor_preferido"}
+    except Exception:
+        logger.exception("Ruteo por slot falló; sigue a patrocinadores/pool")
 
     # 0 patrocinadores, o ninguno con owner activo → pool.
     async with pool.acquire() as conn:

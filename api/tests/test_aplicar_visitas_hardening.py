@@ -33,5 +33,5 @@ async def test_aplicar_dedup_24h_devuelve_la_misma_solicitud(client):
 
 async def test_visita_con_url_inexistente_es_404(client):
     await _limpia()
-    r = await client.post("/api/v1/visitas", json={"listing_url": "https://no-existe.example/zzz", "sin_agente": True})
+    r = await client.post("/api/v1/visitas", json={"listing_url": "https://no-existe.example/zzz", "telefono": "3001234567", "sin_agente": True})
     assert r.status_code == 404

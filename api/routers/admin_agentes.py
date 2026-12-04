@@ -3,7 +3,7 @@ import os
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.db import get_pool
 from api.utils import ghl_client
@@ -140,8 +140,17 @@ async def zonas_agente(agent_id: str, admin: dict = Depends(require_admin), pool
 class ZonaCreate(BaseModel):
     zona_nivel: str            # comuna | barrio
     zona_codigo: str           # cd_comuna (comuna) | barrio_id (barrio)
-    meses: int = 12
-    precio_mensual: float | None = None
+    meses: int = Field(default=12, ge=1, le=60)
+    precio_mensual: float | None = Field(default=None, gt=0)
+
+
+async def _validar_zona_existe(conn, zona_nivel: str, zona_codigo: str) -> None:
+    """422 si la zona no existe (evita asignar/cobrar códigos inventados)."""
+    from api.services.realtor_preferido_service import SlotError, validar_zona
+    try:
+        await validar_zona(conn, zona_nivel, zona_codigo)
+    except SlotError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.post("/agentes/{agent_id}/zonas", status_code=201)
@@ -152,6 +161,7 @@ async def asignar_zona_admin(request: Request, agent_id: str, body: ZonaCreate =
     try:
         async with pool.acquire() as conn:
             async with conn.transaction():
+                await _validar_zona_existe(conn, body.zona_nivel, body.zona_codigo)
                 sid = await svc_asignar_zona(conn, agent_id, body.zona_nivel, body.zona_codigo, body.meses, body.precio_mensual)
     except ValueError:
         raise HTTPException(status_code=400, detail="zona_nivel debe ser comuna o barrio")
