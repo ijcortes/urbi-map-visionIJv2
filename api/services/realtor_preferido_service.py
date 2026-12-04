@@ -74,6 +74,18 @@ async def slots_activos(conn, zona_nivel: str, zona_codigo: str):
     )
 
 
+async def slots_ocupados(conn, zona_nivel: str, zona_codigo: str):
+    """Posiciones realmente tomadas (uq_realtor_preferido_pos), INCLUYENDO las de agentes
+    suspendidos/rechazados: slots_activos() las oculta de la rotación pero siguen ocupando el
+    índice único, y asignar sobre ellas daba UniqueViolation (500) después de cobrar."""
+    return await conn.fetch(
+        "SELECT s.id, s.posicion, s.agent_id, s.tipo, s.fecha_fin FROM realtor_preferido_slot s "
+        "WHERE s.zona_nivel = $1 AND s.zona_codigo = $2 AND s.estado = 'activo' "
+        "AND (s.fecha_fin IS NULL OR s.fecha_fin >= CURRENT_DATE) ORDER BY s.posicion",
+        zona_nivel, zona_codigo,
+    )
+
+
 async def asignar_slot(conn, agent_id: str, zona_nivel: str, zona_codigo: str,
                        tipo: str = "pago", meses: int = 1, pago_ref: str | None = None) -> dict:
     """Asigna o renueva un slot. Correr dentro de una transacción.
@@ -107,7 +119,7 @@ async def asignar_slot(conn, agent_id: str, zona_nivel: str, zona_codigo: str,
         )
         return {"slot_id": str(propio["id"]), "accion": "renovado"}
 
-    activos = await slots_activos(conn, zona_nivel, zona_codigo)
+    activos = await slots_ocupados(conn, zona_nivel, zona_codigo)
     ocupadas = {r["posicion"] for r in activos}
     libres = [p for p in range(1, CAPACIDAD[zona_nivel] + 1) if p not in ocupadas]
     if libres:
@@ -136,11 +148,22 @@ async def liberar_slot(conn, slot_id: str) -> bool:
     return r.endswith(" 1")
 
 
-async def siguiente_realtor(conn, zona_nivel: str, zona_codigo: str):
+async def siguiente_realtor(conn, zona_nivel: str, zona_codigo: str, modo: str = "pago_primero"):
     """Próximo preferido en la rotación (orden fijo por posición, vuelve al inicio).
-    Avanza el puntero de forma atómica. None si la zona no tiene preferidos."""
+    Avanza el puntero de forma atómica. None si la zona no tiene preferidos.
+
+    G2: quien paga gana sobre el slot 'gratis' de la casa. modo:
+      - 'pago_primero' (default): si hay slots de pago, rota SOLO entre ellos; si no, entre todos.
+      - 'solo_pago': devuelve None si no hay ningún slot de pago (el asignador prueba antes
+        a los patrocinadores y deja el slot gratis como último recurso).
+    """
     _validar_zona(zona_nivel)
     activos = await slots_activos(conn, zona_nivel, zona_codigo)
+    pagos = [r for r in activos if r["tipo"] == "pago"]
+    if pagos:
+        activos = pagos
+    elif modo == "solo_pago":
+        return None
     if not activos:
         return None
     contador = await conn.fetchval(

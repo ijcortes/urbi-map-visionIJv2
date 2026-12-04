@@ -165,7 +165,7 @@ async def asignar_intake(intake: Any, pool: Any) -> Dict[str, Any]:
             # Transacción: si el intake ya no está 'nuevo' el UPDATE no escribe y el
             # avance del puntero de rotación se revierte (no se quema el turno).
             async with conn.transaction():
-                elegido = await siguiente_realtor(conn, "barrio", str(barrio_id))
+                elegido = await siguiente_realtor(conn, "barrio", str(barrio_id), modo="solo_pago")
                 if elegido and not await _reclamar(conn, intake.id, elegido["id"]):
                     return await _ya_procesado(intake, pool)
         if elegido:
@@ -201,6 +201,23 @@ async def asignar_intake(intake: Any, pool: Any) -> Dict[str, Any]:
             "owner activo (ESTADOS_ASIGNABLES=%s). Lead pasa a siguiente/pool.",
             agency_id, barrio_id, sorted(ESTADOS_ASIGNABLES),
         )
+
+    # 4. Último recurso antes del pool: slot gratis de la casa (nunca pisa a quien paga).
+    try:
+        from api.services.realtor_preferido_service import siguiente_realtor as _sig
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                gratis = await _sig(conn, "barrio", str(barrio_id))
+                if gratis and not await _reclamar(conn, intake.id, gratis["id"]):
+                    return await _ya_procesado(intake, pool)
+        if gratis:
+            intake.agent_id = gratis["id"]
+            intake.estado = "asignado"
+            await _notificar_lead_asignado(gratis["id"], intake.id, pool)
+            return {"resultado": "asignado", "estado": "asignado",
+                    "agent_id": gratis["id"], "via": "realtor_preferido_gratis"}
+    except Exception:
+        logger.exception("Ruteo por slot gratis falló; va al pool")
 
     # 0 patrocinadores, o ninguno con owner activo → pool.
     async with pool.acquire() as conn:

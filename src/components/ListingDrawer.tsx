@@ -1094,7 +1094,12 @@ function ScheduleVisitModal({
     // Persistir la solicitud para la agenda del realtor.
     setEnviando(true);
     try {
-      if (listingUrl) {
+      if (!listingUrl) {
+        // Sin identificador del inmueble no hay nada que enviar: no confirmar en falso.
+        toast.error("No pudimos registrar la visita. Intenta de nuevo.");
+        return;
+      }
+      {
         await apiFetch(API_ENDPOINTS.visitas, {
           method: "POST",
           body: JSON.stringify({
@@ -2183,7 +2188,7 @@ export function ListingDrawer({ listingId, onClose, onLocate }: Props) {
           )}
         </AnimatePresence>
         {showAlertModal && listing && <AlertModal listing={listing} onClose={() => setShowAlertModal(false)} />}
-        {showScheduleModal && <ScheduleVisitModal agente={agenteContacto} listingId={listing?.id ?? null} listingUrl={listing?.url ?? null} barrioId={listing?.barrio_id ?? null} onClose={() => setShowScheduleModal(false)} />}
+        {showScheduleModal && <ScheduleVisitModal agente={agenteContacto} listingId={listing?.id ?? null} listingUrl={listing?.url ?? listing?.fav_key ?? null} barrioId={listing?.barrio_id ?? null} onClose={() => setShowScheduleModal(false)} />}
         {showReclamar && listingId && <ReclamarListingModal listingId={listingId} onClose={() => setShowReclamar(false)} />}
       </>
     );
@@ -2326,7 +2331,7 @@ export function ListingDrawer({ listingId, onClose, onLocate }: Props) {
         )}
       </AnimatePresence>
       {showAlertModal && listing && <AlertModal listing={listing} onClose={() => setShowAlertModal(false)} />}
-      {showScheduleModal && <ScheduleVisitModal agente={agenteContacto} listingId={listing?.id ?? null} listingUrl={listing?.url ?? null} barrioId={listing?.barrio_id ?? null} onClose={() => setShowScheduleModal(false)} />}
+      {showScheduleModal && <ScheduleVisitModal agente={agenteContacto} listingId={listing?.id ?? null} listingUrl={listing?.url ?? listing?.fav_key ?? null} barrioId={listing?.barrio_id ?? null} onClose={() => setShowScheduleModal(false)} />}
       {showReclamar && listingId && <ReclamarListingModal listingId={listingId} onClose={() => setShowReclamar(false)} />}
     </>
   );

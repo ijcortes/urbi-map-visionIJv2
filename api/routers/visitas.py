@@ -3,8 +3,9 @@ import asyncio
 import json
 import logging
 import os
+import re
 import smtplib
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from typing import Literal, Optional
 
@@ -16,6 +17,7 @@ from api.dependencies import get_optional_user
 from api.limiter import limiter
 from api.utils import ghl_client
 
+_TZ_MEDELLIN = timezone(timedelta(hours=-5))  # Colombia no tiene DST
 router = APIRouter()
 log = logging.getLogger(__name__)
 
@@ -140,6 +142,25 @@ LIMIT 1
 """
 
 
+_VISITA_SLOT_AGENT_SQL = """
+WITH lz AS (
+    SELECT l.barrio_id, bc.cd_comuna
+    FROM staging.stg_listings_unificado l
+    LEFT JOIN analytics.barrios_cd bc ON bc.barrio_id = l.barrio_id
+    WHERE l.url = $2
+    LIMIT 1
+)
+SELECT a.id FROM agent a
+WHERE a.id = $1::uuid AND a.estado::text = 'activo'
+  AND EXISTS (
+    SELECT 1 FROM realtor_preferido_slot s, lz
+    WHERE s.agent_id = a.id AND s.estado = 'activo'
+      AND (s.fecha_fin IS NULL OR s.fecha_fin >= CURRENT_DATE)
+      AND ((s.zona_nivel = 'barrio' AND s.zona_codigo = lz.barrio_id::text)
+        OR (s.zona_nivel = 'comuna' AND s.zona_codigo = lz.cd_comuna::text)))
+"""
+
+
 @router.post("", status_code=201)
 @limiter.limit("5/minute")
 async def crear_visita(
@@ -154,6 +175,16 @@ async def crear_visita(
             fecha = datetime.fromisoformat(req.fecha_visita.replace("Z", "+00:00"))
         except ValueError:
             raise HTTPException(status_code=400, detail="fecha_visita inválida (ISO 8601)")
+        if fecha.tzinfo is None:  # sin zona horaria → hora local de Medellín, no UTC
+            fecha = fecha.replace(tzinfo=_TZ_MEDELLIN)
+        ahora = datetime.now(timezone.utc)
+        if fecha < ahora:
+            raise HTTPException(status_code=422, detail="La fecha de la visita debe ser futura")
+        if fecha > ahora + timedelta(days=365):
+            raise HTTPException(status_code=422, detail="La fecha de la visita es demasiado lejana")
+    # Contacto obligatorio: sin teléfono válido ni sesión el realtor no puede responder.
+    if not user and len(re.sub(r"\D", "", req.telefono or "")) < 7:
+        raise HTTPException(status_code=422, detail="Se requiere un teléfono de contacto válido")
     async with pool.acquire() as conn:
         # La URL debe ser un inmueble real (listing propio o scrapeado): evita visitas
         # fantasma y que el cliente dispare emails/pushes con URLs inventadas.
@@ -190,12 +221,9 @@ async def crear_visita(
         # (rotación de /realtor-preferido/siguiente) lo contacte → el lead va a ese
         # agente. Solo se honra si tiene un slot activo vigente (no se confía en el cliente).
         if agent_id is None and req.agent_id:
-            agent_id = await conn.fetchval(
-                "SELECT a.id FROM agent a WHERE a.id = $1::uuid AND a.estado::text = 'activo' "
-                "AND EXISTS (SELECT 1 FROM realtor_preferido_slot s WHERE s.agent_id = a.id "
-                "AND s.estado = 'activo' AND (s.fecha_fin IS NULL OR s.fecha_fin >= CURRENT_DATE))",
-                req.agent_id,
-            )
+            # y el slot debe ser de la ZONA de este inmueble (barrio o su comuna): un
+            # cliente no puede dirigir el lead a un realtor con slot en otra zona.
+            agent_id = await conn.fetchval(_VISITA_SLOT_AGENT_SQL, req.agent_id, req.listing_url)
         row = await conn.fetchrow(
             """
             INSERT INTO visita_solicitud

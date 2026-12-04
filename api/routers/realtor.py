@@ -1276,7 +1276,7 @@ async def actualizar_visita(
             WHERE v.id = $4 AND (
                 v.listing_url IN (SELECT url FROM mis_urls)
                 OR v.agent_id = $1   -- lead ruteado directo (crear_visita / GHL lead-in)
-                OR EXISTS (
+                OR (v.agent_id IS NULL AND EXISTS (   -- visita ya asignada a otro agente: no es de esta agencia
                     SELECT 1
                     FROM staging.stg_listings_unificado s
                     LEFT JOIN analytics.barrios_cd bc ON bc.barrio_id = s.barrio_id
@@ -1286,7 +1286,7 @@ async def actualizar_visita(
                            OR (sp.zona_nivel = 'comuna' AND sp.zona_codigo = bc.cd_comuna::text))
                     JOIN agency_member am ON am.agency_id = sp.agency_id AND am.agent_id = $1
                     WHERE s.url = v.listing_url
-                )
+                ))
             )
             RETURNING v.id
             """,
