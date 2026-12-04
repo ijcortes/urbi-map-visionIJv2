@@ -137,3 +137,27 @@ def test_elegir_rotados_ventana_y_vuelta():
     assert svc.elegir_rotados(activos, 2, ahora=2 * w) == ["c", "a"]
     assert svc.elegir_rotados(["x"], 2, ahora=5 * w) == ["x"]
     assert svc.elegir_rotados([], 2) == []
+
+
+class _RotConn(FakeConn):
+    async def fetchval(self, q, *a):
+        if "realtor_preferido_rotacion" in q:
+            return 0
+        return await super().fetchval(q, *a)
+
+    async def fetchrow(self, q, *a):
+        return {"id": a[1], "tipo": a[0]}
+
+
+def test_rotacion_pago_gana_sobre_gratis():
+    """G2: con un slot gratis (pos 1) y uno de pago (pos 2), el lead va al que paga."""
+    c = _RotConn([_slot(1, "gratis"), _slot(2, "pago")])
+    for _ in range(3):
+        r = run(svc.siguiente_realtor(c, "barrio", "10"))
+        assert r["tipo"] == "pago" and r["id"] == "a2"
+
+
+def test_solo_pago_devuelve_none_si_solo_hay_gratis():
+    c = _RotConn([_slot(1, "gratis")])
+    assert run(svc.siguiente_realtor(c, "barrio", "10", modo="solo_pago")) is None
+    assert run(svc.siguiente_realtor(c, "barrio", "10"))["id"] == "a1"

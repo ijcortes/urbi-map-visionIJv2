@@ -148,11 +148,22 @@ async def liberar_slot(conn, slot_id: str) -> bool:
     return r.endswith(" 1")
 
 
-async def siguiente_realtor(conn, zona_nivel: str, zona_codigo: str):
+async def siguiente_realtor(conn, zona_nivel: str, zona_codigo: str, modo: str = "pago_primero"):
     """Próximo preferido en la rotación (orden fijo por posición, vuelve al inicio).
-    Avanza el puntero de forma atómica. None si la zona no tiene preferidos."""
+    Avanza el puntero de forma atómica. None si la zona no tiene preferidos.
+
+    G2: quien paga gana sobre el slot 'gratis' de la casa. modo:
+      - 'pago_primero' (default): si hay slots de pago, rota SOLO entre ellos; si no, entre todos.
+      - 'solo_pago': devuelve None si no hay ningún slot de pago (el asignador prueba antes
+        a los patrocinadores y deja el slot gratis como último recurso).
+    """
     _validar_zona(zona_nivel)
     activos = await slots_activos(conn, zona_nivel, zona_codigo)
+    pagos = [r for r in activos if r["tipo"] == "pago"]
+    if pagos:
+        activos = pagos
+    elif modo == "solo_pago":
+        return None
     if not activos:
         return None
     contador = await conn.fetchval(
