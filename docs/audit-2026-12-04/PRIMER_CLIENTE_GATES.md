@@ -1,0 +1,108 @@
+# Medellín Social: listo para el PRIMER CLIENTE (criterios de salida del loop)
+
+**Definición de "primer cliente" (ACLARADA por Israel: "me refiero a todos"):** el producto debe poder atender de punta a punta, sin intervención manual de código, al primer usuario REAL de CADA tipo: **realtor** (se registra, es aprobado, paga zona/slot, recibe leads, se le factura), **negocio local** (aplica/se crea, es aprobado, aparece en barrio y mapa, ve resultados, paga plan), **propietario** (publica, es moderado, se entera, lo atiende un agente), **comprador/arrendatario local y extranjero** (busca, contacta, la visita llega al agente), **embajador/afiliado** (aplica, es aprobado, tiene código y atribución), **pasante**, y **suscriptor** (newsletter con consentimiento y baja). El **admin** debe poder operar todo eso. Los gates G1–G7 siguen; G8–G12 cubren las demás personas.
+
+Fuente de hallazgos: `docs/audit-2026-12-04/00-CONSOLIDADO.md` y los reportes 01–06. Regla del repo (CLAUDE.md): nada pasa a prod sin verificarse en DEV; todo cambio de datos vive en alembic/cron/dbt.
+
+## Gates (marcar ✔ solo con evidencia verificada)
+
+### G1 — Cobro → activación (bloquea ingresos)
+- [ ] Checkout de zona/slot funcional (hoy `/zonas/checkout` = 501) usando los productos de GHL de Ken (Barrio Expert Agent, Comuna Expert Agent) o Stripe; una sola ruta de pago.
+- [ ] Webhook de pago idempotente: reenviar el pago NO extiende otros 30 días (`procesar_pago_zona` sin ledger), exigir `pago_ref` real.
+- [ ] Agente suspendido que ocupa una posición no rompe el cobro siguiente (`uq_realtor_preferido_pos` → 500 tras cobrar).
+- [ ] Precio oficial único (USD vs COP): alinear `realtor_preferido_precio`, `MISION_VISION`, GHL y UI. **Decisión de Israel pendiente.**
+- [ ] Pago cobrado sin slot (409/404) deja cola/alerta humana, no solo `logger.error`.
+- [ ] `asignar_zona_admin` rechaza `meses`/`precio` ≤ 0 y zonas inexistentes.
+
+### G2 — Leads llegan al cliente (lo que paga)
+- [ ] La zona pagada gana sobre el slot gratis de la casa en el asignador (hoy `seed_gratis` llena todos los barrios).
+- [ ] "Visita solicitada" realmente crea la visita en listings propios (`ListingDrawer.tsx`, sin POST cuando `listing.url` es null) y valida fecha futura, zona horaria y contacto.
+- [ ] El realtor recibe aviso (email/WhatsApp) de lead nuevo en su zona, con recordatorio 12 h y reasignación 24 h.
+- [ ] Una agencia no puede cancelar visitas de otra; el `agent_id` del cliente no se honra para cualquier slot.
+
+### G3 — Onboarding del realtor
+- [ ] Registro → aprobación admin → dashboard probado de punta a punta con `realtor.dev` / `admin.dev`.
+- [ ] `GET /listings/agentes/{id}` deja de dar 500 (`agent.verificado` sin migración).
+- [ ] Directorio público no expone el email del agente; zonas con validación.
+- [ ] Rechazado/suspendido tienen camino de reactivación; acciones admin de dinero dejan `_audit`.
+- [ ] Reporte mensual (un solo cron, sin duplicado 13:00/14:00) y señal para quien no tuvo tráfico.
+
+### G4 — Legal/fiscal mínimo para cobrar
+- [ ] Habeas data (Ley 1581): consentimiento en TODOS los formularios y en magic link; newsletter con confirmación y baja. **Texto/datos legales (razón social, NIT, domicilio) los da Israel.**
+- [ ] T&C de slots/zonas, política de reembolsos, factura DIAN/IVA y medio de pago en Colombia definidos. **Decisión humana.**
+- [ ] Política de contenido scrapeado (resumen + link a fuente) y "avalúo catastral" en todo el sitio.
+
+### G5 — Paridad DEV→PROD y operación
+- [ ] `raw.pot_usos_medellin` / `raw.estratos_manzana` y los 11 scripts de carga fuera del cron: llevarlos a alembic/cron/dbt o documentar el job.
+- [ ] Healthcheck en `railway.toml`, backup con restauración probada, alerta si un cron no corre.
+- [ ] Webhook GHL con HMAC/timestamp; `/track` y `/aplicar` sin envenenamiento (rate limit por IP real).
+- [ ] Panel admin mínimo: pendientes, MRR/vencimientos, fallos GHL con reintento.
+
+### G6 — GHL (se entrega como PROMPT para el AI Builder; Claude verifica por API en solo lectura)
+- [ ] Prompt aplicado: custom fields, pipeline "Preferred Realtor", calendarios, WF-1..WF-6, Payment Links, limpieza de precios, todo en inglés (`PROMPT_GHL_AI_BUILDER.md`).
+- [ ] Verificado por `scratchpad/ghl_read.py` + `ghl_tagtest.py` (contacto de prueba creado y borrado; la autorización de Israel fue para ESA prueba, pedir de nuevo antes de escribir otra cosa).
+- [ ] Tags en español renombrados en GHL **solo después** de desplegar el código en inglés.
+- [ ] Webhook GHL→sitio (`ghl_webhook.py` NotImplementedError) implementado para `realtor_slot` al menos.
+
+### G7 — Cara pública
+- [ ] Cifras inventadas fuera de home/login; /negocios y /local-business sin 404; Comparar/Simular no llevan a /planes para compradores; sitemap con barrios; i18n sin Spanglish en la ficha.
+
+### G8 — Negocio local (reporte 04)
+- [ ] `/negocios` y `/local-business` con landing (hoy 404); precios consistentes (Featured $199 vs $99 en DB).
+- [ ] Puente lead→tienda y aprobación admin; negocio aprobado con lat/lon (geocodificar) y visible en el mapa y en el directorio (hoy `rating >= 4.8` lo excluye).
+- [ ] `mi-negocio`: sin duplicados, validación de barrio/categoría (422, no 500), edición y "mis negocios"; XSS en textos del lead.
+- [ ] Cobro → `destacado`/hotspot (`suscripciones_negocio`, `hotspots.suscripcion_id` NOT NULL) y vencimiento.
+- [ ] Prueba de valor: el negocio ve impresiones/clics; `/track` sin inflado por X-Forwarded-For ni 100 impresiones por request.
+
+### G9 — Propietario (reporte 02)
+- [ ] Moderación real: aprobar/rechazar notifica al dueño y `mis-propiedades` muestra estado y motivo; el dueño puede editar/pausar/bajar.
+- [ ] `aceptar_intake` asigna `owner_id`; reclamos con verificación, sin 3 intakes por el mismo inmueble ni teléfonos inválidos; validación de publicar (matrícula duplicada, precio, coordenadas, 20 fotos máx., límite de publicaciones).
+- [ ] Definir si existe el producto "Listing Destacado" o se retira de /vender; `/conectar-agente` arreglado o retirado.
+
+### G10 — Comprador / arrendatario (reporte 01)
+- [ ] Visita con fecha futura, zona horaria correcta y contacto obligatorio; idioma del comprador guardado (emails/WhatsApp en su idioma).
+- [ ] Alertas honestas (no prometer "baja de precio" si no existe); favoritos de listings propios sin 404; endpoints 500 de barrio/entorno/calculadora resueltos con datos reales de DEV.
+- [ ] Comparar/Simular: o funcionan para el comprador o no se ofrecen.
+
+### G11 — Embajador, afiliado, pasante, suscriptor (reporte 05)
+- [ ] Decidir y construir el mínimo: aprobación, código de referido, atribución y (si se promete) comisión; o quitar las promesas de la UI/landings (esquemas 50+15+5 vs 50+10).
+- [ ] Pasantías con flujo de revisión; formularios con consentimiento de habeas data.
+- [ ] Newsletter con doble opt-in, envío y baja; `barrio_id` inexistente → 422.
+
+### G12 — Admin (reporte 06)
+- [ ] Un solo lugar para: aprobar agentes, tiendas, posts, eventos, listings; leads sin dueño; fallos GHL con reintento; MRR/vencimientos; auditoría de cada acción de dinero.
+
+## Protocolo de cada iteración del loop
+1. Leer este archivo y `00-CONSOLIDADO.md`; elegir el siguiente ítem sin ✔ de MAYOR impacto. Orden: primero lo que bloquea ingresos o seguridad de datos (G1, G2, G4), luego un recorrido completo por persona (G3, G8, G9, G10, G11, G12), luego G5, G6 y G7. Al cerrar cada persona, repetir su journey completo en DEV con sus usuarios *.dev y registrar el resultado.
+2. Trabajar en una rama pequeña (`gate/<id>-<tema>`), con test; verificar en el entorno DEV local (ver `~/.claude/estados/auditoria-urbi-2026-12-04.md`); commit; PR contra `feat/realtor-preferido-integrado`.
+3. Marcar ✔ aquí con la evidencia (comando, salida, commit).
+4. Todo lo de GHL: agregarlo como prompt en `docs/audit-2026-12-04/PROMPTS_GHL_<tema>.md` (en inglés, pegable) y verificar por API de lectura cuando Israel diga que lo aplicó.
+5. Todo lo que dependa de una decisión o dato humano va a la sección "Necesita a Israel" abajo; NO bloquear el loop por eso, seguir con el siguiente ítem.
+6. Salir del loop cuando todos los gates estén ✔ o solo queden ítems de "Necesita a Israel"; entonces escribir el reporte final "Ready / Not ready" con evidencia.
+
+Límites: no tocar el puerto 8011 ni producción; no escribir en el GHL real sin autorización explícita nueva; no mergear PRs; no leer `.env` salvo el uso de solo-lectura de las dos variables GHL ya autorizado y sin imprimirlas.
+
+## Necesita a Israel
+- Precio oficial (USD vs COP; Barrio 375 / Comuna 2.990 o 4.990).
+- Razón social, NIT, domicilio y texto legal; reembolsos; facturación DIAN.
+- Conectar ClickUp (marcar hechos / crear tareas).
+- Pegar los prompts de GHL y avisar.
+
+## ClickUp: pendientes oficiales (lista pegada por Israel el 2026-12-04; ClickUp manda sobre este archivo)
+
+**BLOQUEADOR #1 (decisión de Israel): modelo de precio del realtor — slots, tiers ABC o subasta.** Precios, checkout y pagos Colombia (G1) esperan esa decisión. Hasta que la tome, el loop NO construye checkout ni cambia precios; avanza con lo demás.
+
+Cubierto por los gates G1–G12: pago/checkout 501, precio oficial y limpieza de precios duplicados en GHL, PSE/Nequi/DIAN, webhook GHL→sitio, WhatsApp leads, calendarios, `agent_status` + regla de display, campos de embajador, inglés en GHL (traducir últimos textos, desplegar, renombrar tags), Habeas Data en embajador/afiliado/pasantías/newsletter, "POR COMPLETAR" de la política.
+
+**Ítems de ClickUp que los gates NO cubrían (agregados):**
+- [ ] Paquetes de precio para propietarios que publican su propia propiedad (Ken) — define si existe "Listing Destacado".
+- [ ] Notificar al cliente cuando se crea su listing y definir la distribución de listings (Israel) — cruza G9/G2.
+- [ ] Ruteo de leads de listings scrapeados al realtor del barrio: verificar (nunca se probó).
+- [ ] Vistas de listings y de agentes por estado de agente (GHL/sitio).
+- [ ] Revisar los custom fields de GHL, incluida la razón por la que las preguntas de la encuesta en español están ahí (Ken, Israel).
+- [ ] Política de contenido scrapeado (resumen + link a la fuente): verificar y redactar.
+- [ ] Certificación: curso, badge en la página del realtor y membresía.
+- [ ] Flujo de registro de agente (Israel) — cruza G3.
+- [ ] Guía Postman para Edward; QA de la lista de bugs del 13 oct; escaneo de seguridad profundo del sitio (Israel).
+
+**Fuera del alcance de lanzamiento (no trabajar):** decisión de la ruta de la app, fix del App Store, community manager de GHL, canal de YouTube y cuentas sociales de comuna, notas de Vertiex, página de certificaciones profesionales.
