@@ -108,9 +108,8 @@ async def checkout(body: ZonaCheckout, user: dict = Depends(get_current_user), p
         precio = await precio_zona(conn, body.zona_nivel, body.zona_codigo)
 
     if _gateway_configurado():
-        # TODO: crear checkout con metadata {tipo:'zona', agent_id, zona_nivel,
-        # zona_codigo, meses}; el webhook APROBADO llama procesar_pago_zona.
-        raise HTTPException(status_code=501, detail="Checkout de zona con pasarela pendiente de cablear")
+        # Una sola ruta de pago: Realtor Preferido (GHL/Stripe + ledger por pago_ref).
+        raise HTTPException(status_code=410, detail="Usa POST /realtor-preferido/checkout")
     return {
         "modo": "simulado",
         "zona_nivel": body.zona_nivel, "zona_codigo": body.zona_codigo, "meses": body.meses,

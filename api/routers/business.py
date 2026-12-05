@@ -64,6 +64,7 @@ class AplicarIn(BaseModel):
     barrio_id: Optional[int] = None
     plan_tipo: Optional[str] = Field(None, max_length=40)
     mensaje: Optional[str] = Field(None, max_length=1000)
+    habeas_data: bool = False  # autorización de tratamiento de datos (obligatoria, Ley 1581)
 
 
 class AplicarOut(BaseModel):
@@ -75,6 +76,9 @@ class AplicarOut(BaseModel):
 @router.post("/aplicar", response_model=AplicarOut)
 @limiter.limit("5/minute")
 async def aplicar_negocio(request: Request, body: AplicarIn = Body(...), pool=Depends(get_pool)):
+    from api.consent import exigir_habeas, registrar_consentimiento
+    exigir_habeas(body.habeas_data)
+    await registrar_consentimiento(pool, body.email, 'negocio')
     # Dedup: mismo correo en las últimas 24 h → devolvemos la misma solicitud (sin duplicar fila ni push a GHL).
     previa = await pool.fetchval(
         "SELECT id FROM public.leads_negocio WHERE lower(email) = $1 AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1",
@@ -434,7 +438,7 @@ async def submit_negocio(
     from api.utils import ghl_client
     ghl_client.spawn(ghl_client.sync_contact_safe(
         current_user.get("email"), body.nombre, body.telefono or body.whatsapp,
-        ["negocio-local", "negocio-pendiente"], "mi-negocio"))
+        ["local-business", "pending-business"], "my-business"))
     from api.utils.email import notify_admin_negocio
     ghl_client.spawn(notify_admin_negocio("Negocio nuevo pendiente de aprobar", body.nombre,
                                           current_user.get("email") or "", body.telefono or body.whatsapp or "",

@@ -1,6 +1,7 @@
 import { seo } from "@/lib/seo";
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import { HabeasCheckbox } from '@/components/ConsentFields'
 import { API_BASE_URL } from '@/config/api'
 import { BARRIOS } from '@/components/comunidad/BarrioContext'
 import { ComunidadLayout } from '@/components/comunidad/ComunidadLayout'
@@ -91,6 +92,7 @@ function NegociosUnirsePage() {
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState('')
+  const [habeas, setHabeas] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -101,6 +103,7 @@ function NegociosUnirsePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          habeas_data: habeas,
           nombre_negocio: nombreNegocio,
           email,
           telefono,
@@ -534,9 +537,10 @@ function NegociosUnirsePage() {
                       />
                     </div>
                     <div style={{ gridColumn: '1 / -1', textAlign: 'center', marginTop: 8 }}>
+                      <div style={{ marginBottom: 12, gridColumn: '1 / -1' }}><HabeasCheckbox checked={habeas} onChange={setHabeas} /></div>
                       {error && <p style={{ color: K.coral, fontSize: '.88rem', marginBottom: 12 }}>{error}</p>}
                       <button
-                        type="submit" disabled={loading}
+                        type="submit" disabled={loading || !habeas}
                         style={{
                           background: loading ? K.muted : K.coral, color: '#fff',
                           border: 'none', fontWeight: 800, padding: '18px 48px',

@@ -1621,7 +1621,6 @@ class AgenteDirectorio(BaseModel):
     nombre: str
     foto_url: Optional[str] = None
     telefono: str
-    email: str
     zonas: list[str] = []
     agencia_nombre: Optional[str] = None
     agencia_verificada: bool = False
@@ -1656,7 +1655,7 @@ rev AS (
     FROM agent_review
     GROUP BY agent_id
 )
-SELECT a.id::text, a.slug, a.nombre, a.foto_url, a.telefono, a.email,
+SELECT a.id::text, a.slug, a.nombre, a.foto_url, a.telefono,
        COALESCE(array_agg(DISTINCT sp.zona_nombre) FILTER (WHERE sp.zona_nombre IS NOT NULL), '{}') AS zonas,
        agcy.agencia_nombre, COALESCE(agcy.agencia_verificada, false) AS agencia_verificada,
        rev.rating_promedio, COALESCE(rev.n_resenas, 0) AS n_resenas
@@ -1669,7 +1668,7 @@ LEFT JOIN LATERAL (
     WHERE am2.agent_id = a.id LIMIT 1
 ) agcy ON true
 WHERE a.estado = 'activo'
-GROUP BY a.id, a.slug, a.nombre, a.foto_url, a.telefono, a.email,
+GROUP BY a.id, a.slug, a.nombre, a.foto_url, a.telefono,
          agcy.agencia_nombre, agcy.agencia_verificada, rev.rating_promedio, rev.n_resenas
 ORDER BY a.nombre
 """
@@ -2034,7 +2033,7 @@ rev AS (
            COUNT(*)::int AS n_resenas
     FROM agent_review GROUP BY agent_id
 )
-SELECT a.id::text, a.slug, a.nombre, a.foto_url, a.telefono, a.email,
+SELECT a.id::text, a.slug, a.nombre, a.foto_url, a.telefono,
        COALESCE(array_agg(DISTINCT sp.zona_nombre) FILTER (WHERE sp.zona_nombre IS NOT NULL), '{}') AS zonas,
        agcy.agencia_nombre, COALESCE(agcy.agencia_verificada, false) AS agencia_verificada,
        rev.rating_promedio, COALESCE(rev.n_resenas, 0) AS n_resenas
@@ -2047,7 +2046,7 @@ LEFT JOIN LATERAL (
     FROM agency_member am2 JOIN agency ag ON ag.id = am2.agency_id
     WHERE am2.agent_id = a.id LIMIT 1
 ) agcy ON true
-GROUP BY a.id, a.slug, a.nombre, a.foto_url, a.telefono, a.email,
+GROUP BY a.id, a.slug, a.nombre, a.foto_url, a.telefono,
          agcy.agencia_nombre, agcy.agencia_verificada, rev.rating_promedio, rev.n_resenas
 ORDER BY rev.rating_promedio DESC NULLS LAST, a.nombre
 LIMIT 6
@@ -2103,7 +2102,6 @@ class ListingAgente(BaseModel):
     nombre: str
     telefono: str
     foto_url: Optional[str] = None
-    email: Optional[str] = None
     zona_nivel: str  # 'barrio' | 'comuna'
 
 
@@ -2121,7 +2119,7 @@ WITH lz AS (
     LIMIT 1
 ),
 ranked AS (
-    SELECT a.id::text AS agent_id, a.nombre, a.telefono, a.foto_url, a.email, s.zona_nivel::text AS zona_nivel,
+    SELECT a.id::text AS agent_id, a.nombre, a.telefono, a.foto_url, s.zona_nivel::text AS zona_nivel,
            ROW_NUMBER() OVER (
                PARTITION BY s.zona_nivel
                ORDER BY CASE WHEN am.rol::text = 'owner' THEN 0 ELSE 1 END, s.fecha_inicio
@@ -2135,7 +2133,7 @@ ranked AS (
     )
     WHERE s.estado = 'activa' AND CURRENT_DATE BETWEEN s.fecha_inicio AND s.fecha_fin
 )
-SELECT agent_id, nombre, telefono, foto_url, email, zona_nivel FROM ranked WHERE rn = 1
+SELECT agent_id, nombre, telefono, foto_url, zona_nivel FROM ranked WHERE rn = 1
 """
 
 
@@ -2150,7 +2148,7 @@ LIMIT 1
 """
 
 _AGENTE_FICHA_SQL = """
-SELECT a.id::text AS agent_id, a.nombre, a.telefono, a.foto_url, a.email
+SELECT a.id::text AS agent_id, a.nombre, a.telefono, a.foto_url
 FROM agent a WHERE a.id = $1::uuid AND a.estado = 'activo'
 """
 
