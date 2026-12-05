@@ -224,3 +224,26 @@ async def admin_casa(body: CasaIn, admin: dict = Depends(require_admin), pool=De
         raise HTTPException(status_code=404, detail="Agente no encontrado")
     ghl_client.spawn(ghl_client.sync_agent_safe(body.agent_id))
     return {"ok": True}
+
+
+@router.get("/admin/pagos-huerfanos")
+async def admin_pagos_huerfanos(estado: str = "pendiente", admin: dict = Depends(require_admin), pool=Depends(get_pool)):
+    """Pagos cobrados que no activaron slot (zona llena / agente no encontrado): reasignar o reembolsar."""
+    rows = await pool.fetch(
+        "SELECT pago_ref, agent_id, agent_email, zona_nivel, zona_codigo, meses, motivo, estado, nota, created_at "
+        "FROM realtor_pago_huerfano WHERE estado = $1 ORDER BY created_at DESC LIMIT 200", estado)
+    return {"pagos": [dict(r) for r in rows]}
+
+
+class ResolverHuerfanoIn(BaseModel):
+    nota: str = Field(default="", max_length=500)
+
+
+@router.post("/admin/pagos-huerfanos/{pago_ref}/resolver")
+async def admin_resolver_huerfano(pago_ref: str, body: ResolverHuerfanoIn, admin: dict = Depends(require_admin), pool=Depends(get_pool)):
+    r = await pool.execute(
+        "UPDATE realtor_pago_huerfano SET estado='resuelto', nota=$2, resuelto_at=now() "
+        "WHERE pago_ref=$1 AND estado='pendiente'", pago_ref, body.nota)
+    if r.endswith(" 0"):
+        raise HTTPException(status_code=404, detail="Pago pendiente no encontrado")
+    return {"ok": True}
