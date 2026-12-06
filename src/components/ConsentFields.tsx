@@ -62,3 +62,25 @@ export function ConsentFields({
     </div>
   );
 }
+
+/** Solo el checkbox obligatorio de habeas data (formularios sin WhatsApp: aplicar, posts, visitas, magic link). */
+export function HabeasCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  const t = useT();
+  return (
+    <label data-i18n-skip style={{
+      display: "flex", alignItems: "flex-start", gap: 10, textAlign: "left",
+      fontFamily: "'Inter', system-ui, sans-serif", fontSize: 13, color: "#5B5F5C", lineHeight: 1.45, cursor: "pointer",
+    }}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)}
+        style={{ marginTop: 2, flexShrink: 0, width: 16, height: 16, cursor: "pointer" }} />
+      <span>
+        {t("Autorizo el tratamiento de mis datos personales conforme a la ", "I authorize the processing of my personal data in accordance with the ")}
+        <a href="/politica-privacidad" target="_blank" rel="noopener noreferrer" style={{ color: "#0F8A4F", fontWeight: 700 }}>
+          {t("Política de Tratamiento de Datos", "Data Processing Policy")}
+        </a>
+        {t(" (Ley 1581 de 2012). ", " (Law 1581 of 2012). ")}
+        <span style={{ color: "#CE1126" }}>*</span>
+      </span>
+    </label>
+  );
+}

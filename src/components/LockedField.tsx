@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { auth } from "@/lib/auth";
 
 // No Pro plan anymore — the MLS is free for everyone. Ex-Pro data fields
@@ -34,6 +34,11 @@ export function useIsAgente(): boolean {
     return () => window.removeEventListener("medellin-social:user", handler);
   }, []);
   return isAgente;
+}
+
+/** Renderiza hijos solo para agentes: el simulador/comparador viven en el centro de agente (G10/B2). */
+export function AgenteOnly({ children }: { children: ReactNode }) {
+  return useIsAgente() ? <>{children}</> : null;
 }
 
 // Puerta del DETALLE del entorno (ruido/servicios/verde/valor estimado/obras).

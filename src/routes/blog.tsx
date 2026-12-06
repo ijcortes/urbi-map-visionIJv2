@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { numberLocale } from "@/lib/format";
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { HabeasCheckbox } from '@/components/ConsentFields'
 import { API_BASE_URL } from '@/config/api'
 import { BARRIOS } from '@/components/comunidad/BarrioContext'
 import { ComunidadLayout } from '@/components/comunidad/ComunidadLayout'
@@ -59,6 +60,7 @@ function BlogPage() {
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState('')
+  const [habeas, setHabeas] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -69,6 +71,7 @@ function BlogPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          habeas_data: habeas,
           autor_nombre: nombre,
           autor_email: email,
           autor_handle: handle || null,
@@ -293,8 +296,9 @@ function BlogPage() {
                       <input value={imagen} onChange={e => setImagen(e.target.value)} placeholder="https://…/foto.jpg" style={inputStyle} />
                     </div>
                     <div style={{ gridColumn: '1 / -1', textAlign: 'center', marginTop: 8 }}>
+                      <div style={{ marginBottom: 12, gridColumn: '1 / -1' }}><HabeasCheckbox checked={habeas} onChange={setHabeas} /></div>
                       {error && <p style={{ color: K.coral, fontSize: '.88rem', marginBottom: 12 }}>{error}</p>}
-                      <button type="submit" disabled={loading} style={{
+                      <button type="submit" disabled={loading || !habeas} style={{
                         background: loading ? K.muted : K.coral, color: '#fff', border: 'none',
                         fontWeight: 800, padding: '16px 44px', borderRadius: 10,
                         cursor: loading ? 'not-allowed' : 'pointer', fontSize: '1.02rem', fontFamily: 'inherit',

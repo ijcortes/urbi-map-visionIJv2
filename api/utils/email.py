@@ -309,3 +309,79 @@ async def notify_agente_solicitud_recibida(email: str, nombre: str) -> None:
       <p>Hola {esc(nombre)}, la revisamos y te avisamos por correo apenas esté aprobada.</p>
     """)
     await send_email(email, "Recibimos tu solicitud de agente · Medellín Social", html)
+
+
+async def notify_owner_listing_aprobado(email: str, direccion: str, app_url: str) -> None:
+    html = _wrap(f"""
+      <h3 style="color:#1D9E75">¡Tu propiedad ya está publicada!</h3>
+      <p>Revisamos <strong>{esc(direccion or 'tu propiedad')}</strong> y ya aparece en el mapa de Medellín Social.</p>
+      <p><a href="{safe_url(app_url)}/mis-propiedades" style="color:#085041;font-weight:600">Ver mis propiedades</a></p>
+    """)
+    await send_email(email, "Tu propiedad fue aprobada · Medellín Social", html)
+
+
+async def notify_owner_listing_rechazado(email: str, direccion: str, motivo: str, app_url: str) -> None:
+    html = _wrap(f"""
+      <h3 style="color:#b45309">Tu publicación necesita cambios</h3>
+      <p>No pudimos publicar <strong>{esc(direccion or 'tu propiedad')}</strong>.</p>
+      <p><strong>Motivo:</strong> {esc(motivo)}</p>
+      <p><a href="{safe_url(app_url)}/mis-propiedades" style="color:#085041;font-weight:600">Ver mis propiedades</a></p>
+    """)
+    await send_email(email, "Tu publicación necesita cambios · Medellín Social", html)
+
+
+# ── G11: comunidad y crecimiento ──────────────────────────────────────────────
+
+async def notify_aplicante_recibida(email: str, nombre: str, programa: str) -> None:
+    html = _wrap(f"""
+      <h3 style="color:#1D9E75">Recibimos tu aplicación</h3>
+      <p>Hola {esc(nombre)}, recibimos tu aplicación al programa de <strong>{esc(programa)}</strong>.
+         Nuestro equipo la revisa y te responde en máximo 48 horas hábiles.</p>
+    """)
+    await send_email(email, "Recibimos tu aplicación · Medellín Social", html)
+
+
+async def notify_referidor_aprobado(email: str, nombre: str, tipo: str, codigo: str, app_url: str) -> None:
+    html = _wrap(f"""
+      <h3 style="color:#1D9E75">¡Bienvenido al programa de {esc(tipo)}s!</h3>
+      <p>Hola {esc(nombre)}, tu aplicación fue aprobada.</p>
+      <p>Tu código: <strong style="font-size:18px">{esc(codigo)}</strong></p>
+      <p>Tu enlace: <a href="{safe_url(app_url)}/?ref={esc(codigo)}" style="color:#085041;font-weight:600">{safe_url(app_url)}/?ref={esc(codigo)}</a></p>
+      <p style="color:#62736d;font-size:13px">Las condiciones de comisión te las confirmamos por escrito antes de cualquier pago.</p>
+    """)
+    await send_email(email, "Tu aplicación fue aprobada · Medellín Social", html)
+
+
+async def notify_aplicante_rechazada(email: str, nombre: str, programa: str, motivo: str) -> None:
+    html = _wrap(f"""
+      <h3 style="color:#b45309">Sobre tu aplicación</h3>
+      <p>Hola {esc(nombre)}, por ahora no podemos avanzar con tu aplicación a <strong>{esc(programa)}</strong>.</p>
+      <p><strong>Motivo:</strong> {esc(motivo)}</p>
+      <p>Puedes volver a aplicar cuando quieras.</p>
+    """)
+    await send_email(email, "Sobre tu aplicación · Medellín Social", html)
+
+
+async def notify_pasante_aprobado(email: str, nombre: str, ruta: str) -> None:
+    html = _wrap(f"""
+      <h3 style="color:#1D9E75">¡Avanzas en el proceso de pasantía!</h3>
+      <p>Hola {esc(nombre)}, tu aplicación a la ruta <strong>{esc(ruta)}</strong> fue aprobada.
+         Te escribiremos para coordinar la entrevista y el convenio.</p>
+    """)
+    await send_email(email, "Tu aplicación de pasantía avanzó · Medellín Social", html)
+
+
+async def notify_autor_post(email: str, nombre: str, titulo: str, aprobado: bool, motivo: str, app_url: str) -> None:
+    if aprobado:
+        body = f"""
+          <h3 style="color:#1D9E75">Tu publicación ya está en línea</h3>
+          <p>Hola {esc(nombre)}, publicamos <strong>{esc(titulo)}</strong>.</p>
+          <p><a href="{safe_url(app_url)}/blog" style="color:#085041;font-weight:600">Verla en el blog</a></p>"""
+        asunto = "Tu publicación ya está en línea · Medellín Social"
+    else:
+        body = f"""
+          <h3 style="color:#b45309">Tu publicación no fue aprobada</h3>
+          <p>Hola {esc(nombre)}, no pudimos publicar <strong>{esc(titulo)}</strong>.</p>
+          <p><strong>Motivo:</strong> {esc(motivo)}</p>"""
+        asunto = "Sobre tu publicación · Medellín Social"
+    await send_email(email, asunto, _wrap(body))

@@ -43,7 +43,7 @@ import { auth, GOAL_LABEL, recommendation, type Goal } from "@/lib/auth";
 import { useTarget, TARGET_OPTIONS } from "@/contexts/TargetContext";
 import { formatCOP, formatNumber, formatPct, yieldColor } from "@/lib/format";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useIsAgente } from "@/components/LockedField";
+import { AgenteOnly, useIsAgente } from "@/components/LockedField";
 import { useLang, AutoTranslate } from "@/lib/i18n";
 import { usePriceFormat } from "@/hooks/usePriceFormat";
 import { useListings, useCiudadStats, useBarrios, useBarriosRaw, useBarrio, useBarrioMercadoSerie } from "@/hooks/useBarrios";
@@ -905,6 +905,7 @@ function BarrioDetail({ n, onBack, goal, onGoToMLS }: { n: Neighborhood; onBack:
       <OpportunityBanner n={n} />
 
       <div className="flex flex-col gap-2">
+        <AgenteOnly>
         <Link
           to="/simulador"
           search={{ barrio: n.id }}
@@ -913,6 +914,7 @@ function BarrioDetail({ n, onBack, goal, onGoToMLS }: { n: Neighborhood; onBack:
           <Calculator className="h-3.5 w-3.5" />
           Simular inversión aquí <ArrowRight className="h-3 w-3" />
         </Link>
+        </AgenteOnly>
       </div>
 
       <CatastroSection n={n} />
