@@ -3,9 +3,10 @@ import logging
 from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, Request
-from api.limiter import client_ip, event_throttle, limiter, view_throttle
+from api.limiter import client_ip, entity_flood_throttle, event_throttle, impression_throttle, limiter, view_throttle
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+import re
 
 from api.db import get_pool
 from api.dependencies import get_optional_user
@@ -16,6 +17,13 @@ router = APIRouter()
 
 
 _MAX_METADATA_BYTES = 4096
+_ENTITY_ID_RE = re.compile(r"^[^<>\x00-\x1f]*$")  # sin marcado ni control: se renderiza en paneles admin
+
+
+def _entity_id_limpio(v):
+    if v is not None and not _ENTITY_ID_RE.match(v):
+        raise ValueError("entity_id contiene caracteres no permitidos")
+    return v
 
 
 class TrackEvent(BaseModel):
@@ -27,6 +35,8 @@ class TrackEvent(BaseModel):
     barrio_id: Optional[int] = None
     duration_ms: Optional[int] = Field(default=None, ge=0, le=86_400_000)
     metadata: Optional[dict[str, Any]] = None
+
+    _v_entity = field_validator("entity_id")(_entity_id_limpio)
 
     @field_validator("metadata")
     @classmethod
@@ -54,6 +64,8 @@ async def track(
         key = f"{client_ip(request)}|{req.event_type}|{req.entity_type}|{req.entity_id}"
         throttle = view_throttle if req.event_type == "listing_view" else event_throttle
         if not throttle.allow(key):
+            return JSONResponse(content={"ok": True}, status_code=200)
+        if not entity_flood_throttle.allow(f"{req.event_type}|{req.entity_type}|{req.entity_id}"):
             return JSONResponse(content={"ok": True}, status_code=200)
 
     # Backfill duration on matching open/entry event
@@ -130,6 +142,9 @@ class ImpressionItem(BaseModel):
     categoria: Optional[str] = Field(default=None, max_length=120)
 
 
+    _v_entity = field_validator("entity_id")(_entity_id_limpio)
+
+
 class ImpressionBatch(BaseModel):
     session_id: str = Field(min_length=1, max_length=100)
     events: list[ImpressionItem] = Field(min_length=1, max_length=_MAX_IMPRESSIONS)
@@ -146,6 +161,22 @@ async def impressions(
     pool = get_pool()
     usuario_id: Optional[int] = current_user["id"] if current_user else None
 
+    # Una impresión por entidad: duplicados dentro del request, y (IP, entidad) ya contada en
+    # los últimos 30 min, se descartan. Además tope global por entidad/min.
+    ip = client_ip(request)
+    vistos: set[tuple[str, str]] = set()
+    aceptados = []
+    for e in req.events:
+        k = (e.entity_type, e.entity_id)
+        if k in vistos:
+            continue
+        vistos.add(k)
+        if not impression_throttle.allow(f"{ip}|{e.entity_type}|{e.entity_id}"):
+            continue
+        if not entity_flood_throttle.allow(f"impression|{e.entity_type}|{e.entity_id}"):
+            continue
+        aceptados.append(e)
+
     rows = [
         (
             usuario_id,
@@ -156,10 +187,11 @@ async def impressions(
             e.barrio_id,
             json.dumps({"categoria": e.categoria} if e.categoria else {}),
         )
-        for e in req.events
+        for e in aceptados
     ]
     try:
-        await pool.executemany(
+        if rows:
+            await pool.executemany(
             """
             INSERT INTO public.user_events
                 (usuario_id, session_id, event_type, entity_type, entity_id, barrio_id, metadata)

@@ -19,6 +19,7 @@ import { API_ENDPOINTS } from "@/config/api";
 import { auth } from "@/lib/auth";
 import { toast } from "sonner";
 import { K as TOKENS } from "@/design/tokens";
+import { BandejaTab } from "@/components/admin/BandejaTab";
 
 // Ruta ofuscada (no /admin). El gate real es el backend (ADMIN_EMAIL); esto solo
 // evita descubrimiento casual. beforeLoad exige sesión; los datos 403 si no eres admin.
@@ -36,8 +37,9 @@ export const Route = createFileRoute("/panel-x9k2/")({
 
 const K = TOKENS;
 
-type Tab = "overview" | "usuarios" | "leads" | "listings" | "realtors" | "eventos" | "negocios" | "seguridad";
+type Tab = "bandeja" | "overview" | "usuarios" | "leads" | "listings" | "realtors" | "eventos" | "negocios" | "seguridad";
 const TABS: { id: Tab; label: string; Icon: typeof Users }[] = [
+  { id: "bandeja",   label: "Bandeja",   Icon: ClipboardList },
   { id: "overview",  label: "Resumen",   Icon: LayoutDashboard },
   { id: "usuarios",  label: "Usuarios",  Icon: Users },
   { id: "leads",     label: "Leads",     Icon: UserSearch },
@@ -49,7 +51,7 @@ const TABS: { id: Tab; label: string; Icon: typeof Users }[] = [
 ];
 
 function AdminPanel() {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("bandeja");
   const navigate = useNavigate();
   // Gate de UI: una sola consulta arriba decide si se muestra el panel entero.
   // No es una capa de seguridad (el backend ya rechaza con 403 sin esto) — solo
@@ -106,6 +108,7 @@ function AdminPanel() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-8">
+        {tab === "bandeja"   && <BandejaTab goTo={(t) => setTab((TABS.some((x) => x.id === t) ? t : "overview") as Tab)} />}
         {tab === "overview"  && <OverviewTab data={gate.data} />}
         {tab === "usuarios"  && <UsuariosTab />}
         {tab === "leads"     && <LeadsTab />}

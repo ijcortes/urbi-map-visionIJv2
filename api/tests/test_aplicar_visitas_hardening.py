@@ -24,7 +24,7 @@ async def test_aplicar_rechaza_email_invalido_y_textos_largos(client):
 
 async def test_aplicar_dedup_24h_devuelve_la_misma_solicitud(client):
     await _limpia()
-    body = {"nombre": "Hard", "email": "Hard_Dup@example.com"}
+    body = {"nombre": "Hard", "email": "Hard_Dup@example.com", "habeas_data": True}
     r1 = await client.post("/api/v1/afiliados/aplicar", json=body)
     r2 = await client.post("/api/v1/afiliados/aplicar", json=body)
     assert r1.status_code == r2.status_code == 200
@@ -33,5 +33,5 @@ async def test_aplicar_dedup_24h_devuelve_la_misma_solicitud(client):
 
 async def test_visita_con_url_inexistente_es_404(client):
     await _limpia()
-    r = await client.post("/api/v1/visitas", json={"listing_url": "https://no-existe.example/zzz", "sin_agente": True})
+    r = await client.post("/api/v1/visitas", json={"listing_url": "https://no-existe.example/zzz", "telefono": "3001234567", "sin_agente": True, "habeas_data": True})
     assert r.status_code == 404

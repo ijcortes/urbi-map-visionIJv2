@@ -78,7 +78,8 @@ export const Route = createFileRoute("/simulador")({
     if (u.plan === "agente" || u.esAgente === true) {
       throw redirect({ href: "/realtor/dashboard?tab=simulador" });
     }
-    throw redirect({ to: "/planes", search: { audiencia: "agente" } });
+    // Herramienta del centro de agente: el comprador vuelve al mapa, no a precios de agente (G10/B2).
+    throw redirect({ to: "/map" });
   },
   component: SimuladorPage,
 });
