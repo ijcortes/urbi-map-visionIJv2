@@ -292,10 +292,6 @@ def mermaid_type(dtype):
     return dtype
 
 
-def sanitize(name):
-    return name
-
-
 def gen_mermaid(group_tables):
     lines = ["```mermaid", "erDiagram"]
     present = [(s, t) for s, t in group_tables if (s, t) in columns]

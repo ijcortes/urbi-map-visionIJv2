@@ -9,8 +9,16 @@ WORKDIR /app
 
 # System deps: cron + libpq for psycopg2 + gcc for some packages
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    cron libpq-dev gcc \
+    cron libpq-dev gcc curl ca-certificates gnupg \
     && rm -rf /var/lib/apt/lists/*
+
+# Cliente PostgreSQL 16 desde PGDG (pg_dump/pg_restore del backup, B-11): el de Debian
+# bookworm es 15 y pg_dump se niega a respaldar un servidor más nuevo. Debe ser >= a la
+# versión de la imagen postgis/postgis de Railway (la local de DEV es 16.4).
+RUN curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
+ && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update && apt-get install -y --no-install-recommends postgresql-client-16 \
+ && rm -rf /var/lib/apt/lists/*
 
 # API deps (FastAPI, alembic, psycopg2, etc.)
 COPY api/requirements.txt /tmp/api-requirements.txt
@@ -64,8 +72,8 @@ COPY dbt/ ./dbt/
 # Job user + the only places jobs write: /app (scrape JSON, dbt target/logs, link-review
 # digests) and /var/log/urbi.
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin app \
- && mkdir -p /var/log/urbi \
- && chown -R app:app /app /var/log/urbi \
+ && mkdir -p /var/log/urbi /var/backups/urbi \
+ && chown -R app:app /app /var/log/urbi /var/backups/urbi \
  && chmod -R a+rX /ms-playwright
 
 # Crontab — todo en UTC. Migrado 2026-08-24 de los DAGs de Airflow local
@@ -139,7 +147,6 @@ RUN printf '%s\n' \
     "0 7 * * * app cd /app && python3 scripts/run_job.py analytics_usuarios python3 scripts/run_analytics_usuarios.py >> /var/log/urbi/analytics_usuarios.log 2>&1" \
     "0 8 * * 0 app cd /app && python3 scripts/run_job.py airbnb_semanal python3 scripts/run_airbnb_semanal.py >> /var/log/urbi/airbnb_semanal.log 2>&1" \
     "15 6 * * * app cd /app && python3 scripts/run_job.py realtor_slots python3 scripts/run_realtor_slots.py >> /var/log/urbi/realtor_slots.log 2>&1" \
-    "0 13 1 * * app cd /app && python3 scripts/run_job.py realtor_reporte_mensual python3 scripts/run_realtor_reporte_mensual.py >> /var/log/urbi/realtor_reporte_mensual.log 2>&1" \
     "30 7 * * 1 app cd /app && python3 scripts/run_job.py dbt_full_refresh python3 scripts/run_dbt_full_refresh.py >> /var/log/urbi/dbt_full_refresh.log 2>&1" \
     "0 10 * * 3 app cd /app && python3 scripts/run_job.py remates_dbt python3 scripts/dbt_run.py run --select score_largo_plazo barrios_score_consolidado >> /var/log/urbi/remates_dbt.log 2>&1" \
     "30 3 1 * * app cd /app && python3 scripts/run_job.py ingest_barrios python3 scripts/load_barrios.py >> /var/log/urbi/ingest_barrios.log 2>&1" \
@@ -156,6 +163,8 @@ RUN printf '%s\n' \
     "*/30 * * * * app cd /app && python3 scripts/run_job.py visita_followup python3 scripts/run_visita_followup.py >> /var/log/urbi/visita_followup.log 2>&1" \
     "*/15 * * * * app cd /app && python3 scripts/run_job.py ghl_retry python3 scripts/run_ghl_retry.py >> /var/log/urbi/ghl_retry.log 2>&1" \
     "0 14 1-3 * * app cd /app && python3 scripts/run_job.py reporte_mensual python3 scripts/run_reporte_mensual.py >> /var/log/urbi/reporte_mensual.log 2>&1" \
+    "30 1 * * * app cd /app && python3 scripts/run_job.py backup_db python3 scripts/backup_db.py >> /var/log/urbi/backup_db.log 2>&1" \
+    "0 6 5 * * app cd /app && python3 scripts/run_job.py restore_drill python3 scripts/restore_drill.py >> /var/log/urbi/restore_drill.log 2>&1" \
     > /etc/cron.d/urbidata \
     && chmod 0644 /etc/cron.d/urbidata \
     && crontab /etc/cron.d/urbidata

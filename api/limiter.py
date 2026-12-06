@@ -155,6 +155,10 @@ login_fail_throttle = KeyedThrottle(max_events=10, window_s=15 * 60)
 # looping on /track or /listings/{id}/vista (the per-IP rate limit only caps speed).
 view_throttle = KeyedThrottle(max_events=1, window_s=30 * 60)
 event_throttle = KeyedThrottle(max_events=1, window_s=5)
+# Impresión de una entidad: 1 por (IP, entidad) por 30 min. Y tope global por entidad/min
+# (vale aunque el atacante rote X-Forwarded-For / session_id): el "alcance" que ve el negocio no se infla.
+impression_throttle = KeyedThrottle(max_events=1, window_s=30 * 60)
+entity_flood_throttle = KeyedThrottle(max_events=120, window_s=60)
 
 
 def client_ip(request: Request) -> str:

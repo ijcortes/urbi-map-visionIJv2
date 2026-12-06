@@ -645,7 +645,7 @@ async def _refresh_listings_cache_impl(pool: Any) -> None:
                     "CREATE TABLE analytics.listings_georef_new "
                     "(LIKE analytics.listings_georef INCLUDING ALL)"
                 )
-                await conn.execute(_INSERT_LISTINGS_GEOREF, timeout=heavy_timeout)
+                await conn.execute(await _georef_sql(conn), timeout=heavy_timeout)
                 await conn.execute("DROP TABLE IF EXISTS analytics.listings_georef_old")
                 async with conn.transaction():
                     await conn.execute(
@@ -716,6 +716,23 @@ FROM listing l
 WHERE l.id = $1::uuid AND l.estado = 'publicado' AND l.precio > 0
 """
 
+async def _georef_sql(conn: Any) -> str:
+    """_INSERT_LISTINGS_GEOREF degradado a NULL si faltan tablas cargadas a mano.
+
+    raw.pot_usos_medellin y raw.estratos_manzana las crea un script manual
+    (load_estratos_pot.py) que no está en cron ni alembic: en una DB nueva el
+    refresh entero fallaba. Sin ellas, uso_suelo_pot/estrato_manzana quedan NULL.
+    """
+    sql = _INSERT_LISTINGS_GEOREF
+    if await conn.fetchval("SELECT to_regclass('raw.pot_usos_medellin')") is None:
+        sql = sql.replace("FROM raw.pot_usos_medellin p",
+                          "FROM (SELECT NULL::double precision AS areagraluso, NULL::geometry AS geometry WHERE false) p", 1)
+    if await conn.fetchval("SELECT to_regclass('raw.estratos_manzana')") is None:
+        sql = sql.replace("FROM raw.estratos_manzana em",
+                          "FROM (SELECT NULL::int AS estrato, NULL::geometry AS geometry WHERE false) em", 1)
+    return sql
+
+
 # georef: reutiliza _INSERT_LISTINGS_GEOREF (una sola fuente de verdad) retargeteado
 # a la tabla viva y filtrado a este url. Lee de staging → la fila de staging ya
 # debe existir (se inserta antes, misma txn).
@@ -744,6 +761,19 @@ async def insert_listing_into_cache(pool: Any, listing_id: str) -> None:
             await conn.execute(_INSERT_ONE_LISTING_STG, url)
             await conn.execute(_INSERT_ONE_LISTING_GEOREF, url)
     logger.info("[cache] listing %s insertado al mapa (on-publish)", url)
+
+
+async def remove_listing_from_cache(pool: Any, listing_id: str) -> None:
+    """Saca un listing del mapa al instante (cerrar/pausar/rechazar/re-moderar).
+    Best-effort: el refresh horario es el respaldo."""
+    url = str(listing_id)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "DELETE FROM staging.stg_listings_unificado WHERE listing_uid = $1", url + "_ls")
+            await conn.execute(
+                "DELETE FROM analytics.listings_georef WHERE url = $1", url)
+    logger.info("[cache] listing %s retirado del mapa", url)
 
 
 async def _cleanup_token_blacklist(pool: Any) -> None:

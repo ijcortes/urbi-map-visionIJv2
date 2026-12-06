@@ -227,13 +227,13 @@ def test_mi_negocio_model_rejects_markup_and_bad_urls():
     from pydantic import ValidationError
     from api.routers.business import MiNegocioIn
 
-    ok = MiNegocioIn(nombre="Café & Co", categoria="cafe", website="https://cafe.co")
+    ok = MiNegocioIn(nombre="Café & Co", categoria="cafes", website="https://cafe.co")
     assert ok.nombre == "Café & Co"
     for field, value in (("nombre", EVIL), ("direccion", "<script>x</script>"),
                          ("website", "javascript:alert(1)"), ("foto_url", "data:image/svg+xml,<svg onload=1>"),
                          ("categoria", "x" * 500)):
         with pytest.raises(ValidationError):
-            MiNegocioIn(**{"nombre": "n", "categoria": "c", field: value})
+            MiNegocioIn(**{"nombre": "n", "categoria": "cafes", field: value})
 
 
 def test_require_plain_text():

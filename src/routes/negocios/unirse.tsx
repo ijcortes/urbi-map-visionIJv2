@@ -1,6 +1,7 @@
 import { seo } from "@/lib/seo";
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import { HabeasCheckbox } from '@/components/ConsentFields'
 import { API_BASE_URL } from '@/config/api'
 import { BARRIOS } from '@/components/comunidad/BarrioContext'
 import { ComunidadLayout } from '@/components/comunidad/ComunidadLayout'
@@ -50,7 +51,7 @@ const COMPARISON = {
   cols: ['Característica', 'Gratis', 'Hotspot', 'Featured ★'],
   colColors: ['', '', K.coral, K.teal],
   rows: [
-    { feat: 'Precio', free: '$0', hot: 'desde $29 USD', featured: '$199 USD lanzamiento' },
+    { feat: 'Precio', free: '$0', hot: 'desde $29 USD', featured: '$99 USD/mes' },
     { feat: 'Listado básico en directorio', free: '✓', hot: '✓', featured: '✓' },
     { feat: 'Deal / Oferta flash', free: '—', hot: '✓', featured: '✓' },
     { feat: 'Newsletter semanal del barrio', free: '—', hot: '✓', featured: '✓' },
@@ -91,6 +92,7 @@ function NegociosUnirsePage() {
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState('')
+  const [habeas, setHabeas] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -101,6 +103,7 @@ function NegociosUnirsePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          habeas_data: habeas,
           nombre_negocio: nombreNegocio,
           email,
           telefono,
@@ -281,10 +284,10 @@ function NegociosUnirsePage() {
                 <div style={{ width: 22, height: 22, borderRadius: '50%', border: `2px solid ${plan === 'featured' ? K.teal : K.line}`, background: plan === 'featured' ? K.teal : 'transparent', flexShrink: 0 }} />
               </div>
               <div style={{ marginBottom: 20 }}>
-                <span style={{ fontFamily: K.serif, fontWeight: 900, fontSize: '2rem', color: K.amarillo }}>$199 USD</span>
-                <span style={{ color: plan === 'featured' ? 'rgba(255,255,255,.7)' : K.muted, fontSize: '.88rem' }}> lanzamiento</span>
+                <span style={{ fontFamily: K.serif, fontWeight: 900, fontSize: '2rem', color: K.amarillo }}>$99 USD</span>
+                <span style={{ color: plan === 'featured' ? 'rgba(255,255,255,.7)' : K.muted, fontSize: '.88rem' }}> /mes</span>
                 <div style={{ fontSize: '.82rem', color: plan === 'featured' ? 'rgba(255,255,255,.6)' : K.muted, marginTop: 4 }}>
-                  + $200 USD/mes Featured · cancelable
+                  Cancelable cuando quieras
                 </div>
               </div>
               {[
@@ -520,7 +523,7 @@ function NegociosUnirsePage() {
                     <div style={{ gridColumn: '1 / -1' }}>
                       <label style={labelStyle}>Plan que te interesa</label>
                       <select value={plan} onChange={e => setPlan(e.target.value as Plan)} style={{ ...inputStyle, cursor: 'pointer' }}>
-                        <option value="featured">Featured Business — $199 USD lanzamiento (recomendado)</option>
+                        <option value="featured">Featured Business — $99 USD/mes (recomendado)</option>
                         <option value="hotspot">Hotspot / Oferta especial — desde $29 USD</option>
                       </select>
                     </div>
@@ -534,9 +537,10 @@ function NegociosUnirsePage() {
                       />
                     </div>
                     <div style={{ gridColumn: '1 / -1', textAlign: 'center', marginTop: 8 }}>
+                      <div style={{ marginBottom: 12, gridColumn: '1 / -1' }}><HabeasCheckbox checked={habeas} onChange={setHabeas} /></div>
                       {error && <p style={{ color: K.coral, fontSize: '.88rem', marginBottom: 12 }}>{error}</p>}
                       <button
-                        type="submit" disabled={loading}
+                        type="submit" disabled={loading || !habeas}
                         style={{
                           background: loading ? K.muted : K.coral, color: '#fff',
                           border: 'none', fontWeight: 800, padding: '18px 48px',

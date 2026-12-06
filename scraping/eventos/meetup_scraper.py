@@ -10,11 +10,9 @@ Env:
                  If absent, falls back to Playwright web scraping.
 """
 import argparse
-import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import requests
 

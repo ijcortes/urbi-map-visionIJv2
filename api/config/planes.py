@@ -50,10 +50,3 @@ PLANES: dict = {
 
 _ORDEN = ["free", "pro", "agente"]
 
-
-def plan_gte(plan_usuario: str, plan_minimo: str) -> bool:
-    """Returns True if plan_usuario meets or exceeds plan_minimo."""
-    try:
-        return _ORDEN.index(plan_usuario) >= _ORDEN.index(plan_minimo)
-    except ValueError:
-        return False

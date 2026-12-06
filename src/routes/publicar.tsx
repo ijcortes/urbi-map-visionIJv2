@@ -1482,7 +1482,7 @@ function SuccessAgente({ listingId: _listingId }: { listingId: string }) {
   );
 }
 
-function SuccessPropietario({ listingId }: { listingId: string }) {
+function SuccessPropietario({ listingId: _listingId }: { listingId: string }) {
   return (
     <div style={{ textAlign: "center", padding: "48px 24px", maxWidth: 480, margin: "0 auto" }}>
       <div style={{ fontSize: 52, marginBottom: 16 }}>🕐</div>
@@ -1504,23 +1504,12 @@ function SuccessPropietario({ listingId }: { listingId: string }) {
         }}
       >
         <p style={{ fontSize: 13, fontWeight: 700, color: K.tealDeep, marginBottom: 6 }}>
-          Conecta con un agente verificado
+          ¿Qué sigue?
         </p>
-        <p style={{ fontSize: 13, color: K.ink, lineHeight: 1.6, marginBottom: 10 }}>
-          Un agente te ayudará a llegar a más compradores e inversores. Tu propiedad se activa de inmediato.
+        <p style={{ fontSize: 13, color: K.ink, lineHeight: 1.6, margin: 0 }}>
+          Un agente de tu zona puede contactarte para ayudarte a vender o arrendar. Sigue el estado de tu
+          publicación (y el motivo si necesita cambios) en «Mis propiedades».
         </p>
-        <Link
-          to="/conectar-agente"
-          search={{ listing_id: listingId }}
-          style={{
-            display: "inline-block",
-            background: K.teal, color: "#fff",
-            padding: "9px 18px",
-            borderRadius: 6, fontWeight: 700, fontSize: 12, textDecoration: "none",
-          }}
-        >
-          Conectar con agente →
-        </Link>
       </div>
       <Link
         to="/mis-propiedades"
@@ -1565,8 +1554,7 @@ function NotLoggedIn() {
           </p>
         </Link>
         <Link
-          to="/conectar-agente"
-          search={{ listing_id: "" }}
+          to="/agentes/registro"
           style={{
             display: "block",
             background: K.tealDeep,
@@ -1577,10 +1565,10 @@ function NotLoggedIn() {
           }}
         >
           <p style={{ fontSize: 13, fontWeight: 700, color: "#fff", marginBottom: 4 }}>
-            Soy agente verificado — Publicar destacado
+            Soy agente — Regístrate para publicar
           </p>
           <p style={{ fontSize: 13, color: "rgba(255,255,255,0.7)" }}>
-            Listing activo inmediatamente con badge de agente.
+            Los agentes aprobados publican con badge de agente.
           </p>
         </Link>
         <p style={{ fontSize: 13, color: K.muted }}>

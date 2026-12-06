@@ -276,28 +276,6 @@ def scrape_listing_page(path: str, max_pages: int) -> list[str]:
     return list(dict.fromkeys(item_urls))
 
 
-def parse_item_from_link_text(a_tag) -> dict:
-    """Fast-parse from listing link text (no extra HTTP request)."""
-    href = a_tag.get("href", "")
-    text = a_tag.get_text(strip=True)
-    # Fallback: title from parent context
-    parent_text = ""
-    if a_tag.parent:
-        parent_text = a_tag.parent.get_text(strip=True)
-
-    full_text = f"{text} {parent_text} {href}"
-
-    return {
-        "titulo": text[:200] if text else None,
-        "barrio": detect_barrio(full_text),
-        "municipio": detect_municipio(full_text),
-        "tipo_inmueble": detect_tipo(full_text),
-        "precio_base_cop": parse_precio(full_text),
-        "fecha_remate": parse_fecha(full_text),
-        "url": href if href.startswith("http") else BASE_URL + href,
-    }
-
-
 def scrape_turematejudicial(max_pages: int = 10) -> list[str]:
     """Scrape turematejudicial.com/antioquia for item URLs."""
     item_urls: list[str] = []

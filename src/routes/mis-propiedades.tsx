@@ -1,7 +1,7 @@
 import { seo } from "@/lib/seo";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, Heart, CalendarClock, Plus, ShieldCheck, Clock, Maximize2, BedDouble, MapPin } from "@/lib/icons";
 import { apiFetch } from "@/lib/apiClient";
 import { API_ENDPOINTS } from "@/config/api";
@@ -32,6 +32,9 @@ type MiPropiedad = {
   municipio: string | null;
   fotos: string[];
   verificacion_label: string;
+  motivo_rechazo?: string | null;
+  motivo_cierre?: string | null;
+  acciones?: string[];
   vistas_total: number;
   vistas_30d: number;
   favoritos: number;
@@ -72,6 +75,22 @@ function MisPropiedades() {
     enabled: !!auth.get(),
   });
 
+  const qc = useQueryClient();
+  const accion = useMutation({
+    mutationFn: async ({ id, tipo }: { id: string; tipo: "pausar" | "reanudar" | "bajar" }) => {
+      const base = `${API_ENDPOINTS.listingsPropios}/${id}`;
+      if (tipo === "bajar") {
+        const motivo = window.confirm("¿Se vendió o arrendó? Aceptar = sí, Cancelar = solo la bajo") ? "vendida" : "bajada";
+        return apiFetch(`${base}?motivo=${motivo}`, { method: "DELETE" });
+      }
+      return apiFetch(base, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ estado: tipo === "pausar" ? "pausado" : "publicado" }),
+      });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["mis-propiedades"] }),
+  });
   const props = data ?? [];
   const totVistas = props.reduce((s, p) => s + p.vistas_30d, 0);
   const totGuardados = props.reduce((s, p) => s + p.favoritos, 0);
@@ -162,6 +181,11 @@ function MisPropiedades() {
                       {p.area_m2 != null && <span className="flex items-center gap-1"><Maximize2 className="h-3.5 w-3.5" style={{ color: K.muted }} />{p.area_m2} m²</span>}
                       {p.habitaciones != null && <span className="flex items-center gap-1"><BedDouble className="h-3.5 w-3.5" style={{ color: K.muted }} />{p.habitaciones} hab</span>}
                     </div>
+                    {p.estado === "rechazado" && p.motivo_rechazo && (
+                      <p className="mt-1.5 rounded-lg px-2 py-1.5 text-xs" style={{ background: "#FDECEC", color: "#9B1C1C" }}>
+                        <strong>Motivo del rechazo:</strong> {p.motivo_rechazo}
+                      </p>
+                    )}
                     {p.descripcion && (
                       <p className="mt-1.5 line-clamp-2 text-xs" style={{ color: K.muted }}>{p.descripcion}</p>
                     )}
@@ -172,6 +196,22 @@ function MisPropiedades() {
                   <Metric icon={<Heart className="h-4 w-4" />} value={p.favoritos} label="guardados" />
                   <Metric icon={<CalendarClock className="h-4 w-4" />} value={p.visitas_pendientes} label={`visitas pend. · ${p.visitas_total} total`} />
                 </div>
+                {(p.acciones?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-2 border-t px-3 py-2" style={{ borderColor: K.line }}>
+                    {p.acciones!.includes("pausar") && (
+                      <button type="button" disabled={accion.isPending} onClick={() => accion.mutate({ id: p.id, tipo: "pausar" })}
+                        className="rounded-lg border px-3 py-1 text-xs font-semibold" style={{ borderColor: K.line, color: K.ink }}>Pausar</button>
+                    )}
+                    {p.acciones!.includes("reanudar") && (
+                      <button type="button" disabled={accion.isPending} onClick={() => accion.mutate({ id: p.id, tipo: "reanudar" })}
+                        className="rounded-lg border px-3 py-1 text-xs font-semibold" style={{ borderColor: K.line, color: K.ink }}>Reanudar</button>
+                    )}
+                    {p.acciones!.includes("bajar") && (
+                      <button type="button" disabled={accion.isPending} onClick={() => accion.mutate({ id: p.id, tipo: "bajar" })}
+                        className="rounded-lg border px-3 py-1 text-xs font-semibold" style={{ borderColor: "#E5B4B4", color: "#9B1C1C" }}>Bajar publicación</button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

@@ -39,17 +39,3 @@ def get_connection():
     finally:
         conn.close()
 
-
-def bulk_insert(table: str, rows: list[dict], on_conflict: str = "") -> int:
-    """Insert list of dicts into table. Returns count inserted."""
-    if not rows:
-        return 0
-    cols = list(rows[0].keys())
-    placeholders = ",".join([f"%({c})s" for c in cols])
-    col_list = ",".join(cols)
-    sql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders}) {on_conflict}"
-
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            psycopg2.extras.execute_batch(cur, sql, rows, page_size=100)
-            return cur.rowcount

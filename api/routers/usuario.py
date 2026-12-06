@@ -1,7 +1,12 @@
 import logging
 from typing import Optional
 
+import hashlib
+import hmac
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, EmailStr, field_validator
 
 from api.db import get_pool
@@ -203,6 +208,74 @@ class SuscribirseIn(BaseModel):
         return v.strip().lower()
 
 
+# ── Double opt-in + baja del newsletter (Ley 1581) ────────────────────────────
+# Token sin estado: HMAC(JWT_SECRET, "<propósito>:<email>"). El enlace de confirmación
+# prueba que el titular controla el correo (consentimiento verificable); el de baja va
+# en CADA envío del newsletter (usar `newsletter_baja_url`).
+
+def _news_token(proposito: str, email: str) -> str:
+    key = os.environ["JWT_SECRET"].encode()
+    return hmac.new(key, f"{proposito}:{email.strip().lower()}".encode(), hashlib.sha256).hexdigest()
+
+
+def newsletter_baja_url(email: str) -> str:
+    from urllib.parse import quote
+    base = os.getenv("API_PUBLIC_URL", os.getenv("APP_URL", "https://medellin.social")).rstrip("/")
+    return f"{base}/api/v1/usuario/newsletter/baja?e={quote(email.strip().lower())}&t={_news_token('baja', email)}"
+
+
+def _news_confirm_url(email: str) -> str:
+    from urllib.parse import quote
+    base = os.getenv("API_PUBLIC_URL", os.getenv("APP_URL", "https://medellin.social")).rstrip("/")
+    return f"{base}/api/v1/usuario/newsletter/confirmar?e={quote(email.strip().lower())}&t={_news_token('confirmar', email)}"
+
+
+async def _enviar_confirmacion_newsletter(email: str, nombre: Optional[str]) -> None:
+    try:
+        from api.utils.email import esc, send_email
+        await send_email(
+            email,
+            "Confirma tu suscripción a Medellín Social",
+            f"""<h3>Confirma tu suscripción</h3>
+            <p>Hola {esc(nombre or '')}, recibimos una solicitud para enviarte el newsletter de Medellín Social.
+            Al confirmar autorizas el tratamiento de tus datos conforme a nuestra
+            <a href="{os.getenv('APP_URL', 'https://medellin.social')}/politica-privacidad">Política de Tratamiento de Datos</a> (Ley 1581 de 2012).</p>
+            <p><a href="{_news_confirm_url(email)}" style="color:#085041;font-weight:600">Sí, confirmar mi suscripción →</a></p>
+            <p style="color:#777;font-size:12px">Si no fuiste tú, ignora este correo: no te suscribiremos.</p>""",
+        )
+    except Exception:
+        logger.exception("newsletter: confirmación no enviada")
+
+
+def _pagina(msg: str) -> HTMLResponse:
+    return HTMLResponse(f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                        f'<body style="font-family:system-ui;max-width:480px;margin:15vh auto;padding:0 16px;text-align:center">'
+                        f'<h2>{msg}</h2><p><a href="/">Medellín Social</a></p></body>')
+
+
+@router.get("/newsletter/confirmar", include_in_schema=False)
+@limiter.limit("20/minute")
+async def newsletter_confirmar(request: Request, e: str, t: str, pool=Depends(get_pool)):
+    if not hmac.compare_digest(t, _news_token("confirmar", e)):
+        return HTMLResponse("Enlace inválido", status_code=400)
+    await pool.execute(
+        "UPDATE public.usuarios SET newsletter_activo = TRUE, habeas_data_aceptado = TRUE, "
+        "habeas_data_fecha = COALESCE(habeas_data_fecha, NOW()), "
+        "habeas_data_version = COALESCE(habeas_data_version, $2) WHERE email = $1",
+        e.strip().lower(), HABEAS_DATA_VERSION,
+    )
+    return _pagina("¡Suscripción confirmada!")
+
+
+@router.get("/newsletter/baja", include_in_schema=False)
+@limiter.limit("20/minute")
+async def newsletter_baja(request: Request, e: str, t: str, pool=Depends(get_pool)):
+    if not hmac.compare_digest(t, _news_token("baja", e)):
+        return HTMLResponse("Enlace inválido", status_code=400)
+    await pool.execute("UPDATE public.usuarios SET newsletter_activo = FALSE WHERE email = $1", e.strip().lower())
+    return _pagina("Listo: ya no recibirás el newsletter.")
+
+
 class SuscribirseOut(BaseModel):
     # Uniform on purpose: no `nuevo` / `usuario_id` (account-existence oracle).
     success: bool
@@ -250,6 +323,9 @@ async def suscribirse(request: Request, body: SuscribirseIn, pool=Depends(get_po
                 existing["id"], body.newsletter_activo, body.barrio_id,
                 body.intereses, body.nombre, body.apellido,
             )
+            if body.newsletter_activo:  # double opt-in también para cuentas existentes
+                import asyncio
+                asyncio.create_task(_enviar_confirmacion_newsletter(body.email, body.nombre))
             return SuscribirseOut(success=True)
 
         row = await pool.fetchrow(
@@ -267,6 +343,8 @@ async def suscribirse(request: Request, body: SuscribirseIn, pool=Depends(get_po
             False, body.barrio_id, body.intereses,  # inactivo hasta que el titular confirme (consentimiento no verificado)
             HABEAS_DATA_VERSION, body.consent_whatsapp,
         )
+        import asyncio
+        asyncio.create_task(_enviar_confirmacion_newsletter(body.email, body.nombre))
         return SuscribirseOut(success=True)
     except Exception:
         logger.exception("Error inesperado")

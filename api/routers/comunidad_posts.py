@@ -12,11 +12,11 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from api.db import get_pool
 from api.limiter import limiter
-from api.utils.urls import require_safe_url
+from api.utils.urls import require_plain_text, require_safe_url
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -24,7 +24,7 @@ router = APIRouter()
 
 class PostSubmitIn(BaseModel):
     autor_nombre: str = Field(min_length=2, max_length=120)
-    autor_email: str = Field(min_length=5, max_length=200)
+    autor_email: EmailStr = Field(max_length=200)
     autor_handle: Optional[str] = Field(default=None, max_length=120)
     titulo: str = Field(min_length=3, max_length=200)
     cuerpo: str = Field(min_length=10, max_length=8000)
@@ -33,7 +33,10 @@ class PostSubmitIn(BaseModel):
     barrio_id: Optional[int] = None
     municipio: Optional[str] = Field(default=None, max_length=120)
     categoria: Optional[str] = Field(default=None, max_length=60)
+    habeas_data: bool = False  # autorización de tratamiento de datos (obligatoria, Ley 1581)
 
+    _validar_nombre = field_validator("autor_nombre")(require_plain_text(120, required=True))
+    _validar_titulo = field_validator("titulo")(require_plain_text(200, required=True))
     _validar_imagen = field_validator("imagen_url")(require_safe_url)
     _validar_enlace = field_validator("enlace_url")(require_safe_url)
 
@@ -102,6 +105,22 @@ async def list_posts(
 @limiter.limit("5/minute")
 async def submit_post(request: Request, body: PostSubmitIn = Body(...), pool=Depends(get_pool)):
     """Post abierto (sin login). Queda estado='pendiente' hasta aprobación admin."""
+    from api.consent import exigir_habeas, registrar_consentimiento
+    exigir_habeas(body.habeas_data)
+    email = body.autor_email.lower()
+    if body.barrio_id is not None and not await pool.fetchval(
+            "SELECT 1 FROM raw.barrios WHERE id = $1", body.barrio_id):
+        raise HTTPException(status_code=422, detail="barrio_id no existe")
+    # Dedup (mismo autor+título en 24 h → mismo post) y tope de cola por autor.
+    previa = await pool.fetchrow(
+        "SELECT id, estado FROM public.comunidad_post WHERE lower(autor_email)=$1 AND titulo=$2 "
+        "AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1", email, body.titulo)
+    if previa:
+        return PostSubmitOut(id=previa["id"], estado=previa["estado"])
+    if await pool.fetchval(
+            "SELECT COUNT(*) FROM public.comunidad_post WHERE lower(autor_email)=$1 AND estado='pendiente'", email) >= 3:
+        raise HTTPException(status_code=429, detail="Ya tienes 3 publicaciones en revisión; espera su respuesta.")
+    await registrar_consentimiento(pool, body.autor_email, 'post')
     try:
         row = await pool.fetchrow(
             """

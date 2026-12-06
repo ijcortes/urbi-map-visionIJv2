@@ -18,9 +18,8 @@ import asyncio
 import json
 import re
 import sys
-import time
 import urllib.parse
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -122,14 +121,6 @@ def _extract_foto(raw: dict) -> Optional[str]:
         if url:
             return _decode_evbuc_url(url)
     return None
-
-
-def _extract_foto_from_page(og_url: str) -> Optional[str]:
-    """Decode og:image from a loaded Eventbrite page (Next.js wrapper or direct)."""
-    if not og_url:
-        return None
-    url = _decode_next_image_url(og_url)
-    return _decode_evbuc_url(url) if url.startswith("http") else None
 
 
 # ─── Valle de Aburrá filter ───────────────────────────────────────────────────

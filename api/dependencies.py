@@ -167,13 +167,6 @@ async def get_optional_user(
 _PLAN_ORDEN = ["free", "pro", "agente"]
 
 
-def is_pro(user: Optional[dict]) -> bool:
-    """True when user has plan pro or agente."""
-    if not user:
-        return False
-    return (user.get("plan") or "free") in ("pro", "agente")
-
-
 def is_agente(user: Optional[dict]) -> bool:
     """True when user is a sponsored/approved real-estate agent.
 

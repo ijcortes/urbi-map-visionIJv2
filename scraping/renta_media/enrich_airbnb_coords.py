@@ -11,7 +11,6 @@ Usage:
     python enrich_airbnb_coords.py --limit 20
 """
 import argparse
-import base64
 import re
 import sys
 import time

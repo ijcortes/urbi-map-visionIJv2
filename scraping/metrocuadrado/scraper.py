@@ -25,10 +25,8 @@ Reconocimiento ejecutado 2026-05-03:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
-import math
 import os
 import random
 import re
