@@ -411,6 +411,11 @@ const SECCIONES: Seccion[] = [
         es: "La Plataforma agrega e indexa avisos inmobiliarios publicados en fuentes de acceso público. Dichos avisos pueden contener datos de contacto de agentes o anunciantes. El tratamiento de esos datos tiene como única finalidad ofrecer una vista agregada y comparativa del mercado inmobiliario del Valle de Aburrá. El titular de tales datos puede solicitar en cualquier momento su actualización o exclusión a través de los canales de la sección 11.",
         en: "The Platform aggregates and indexes real estate listings published on publicly accessible sources. Such listings may contain contact data of agents or advertisers. The sole purpose of processing that data is to offer an aggregated and comparative view of the Aburrá Valley real estate market. The owner of such data may request its update or exclusion at any time through the channels in section 11.",
       },
+      {
+        tipo: "p",
+        es: "Contenido de terceros: de los avisos provenientes de portales externos la Plataforma muestra únicamente datos factuales (precio, área, ubicación, características) y un resumen breve de la descripción, siempre con el enlace al aviso original en su fuente, donde se encuentra el texto completo y las fotografías. Medellín Social no reproduce íntegramente el contenido de terceros ni lo presenta como propio. Si es titular de un aviso y desea su corrección o retiro, escríbanos por los canales de la sección 11.",
+        en: "Third-party content: for listings coming from external portals the Platform shows only factual data (price, area, location, features) and a short summary of the description, always linking to the original listing at its source, where the full text and photos are found. Medellín Social does not reproduce third-party content in full nor present it as its own. If you own a listing and want it corrected or removed, write to us through the channels in section 11.",
+      },
     ],
   },
   {

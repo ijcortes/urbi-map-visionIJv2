@@ -125,7 +125,7 @@ export function useGoogleLogin() {
 
 export function useMagicLinkRequest() {
   return useMutation({
-    mutationFn: async (data: { email: string }) => {
+    mutationFn: async (data: { email: string; habeas_data: boolean }) => {
       return apiFetch<{ message: string }>(API_ENDPOINTS.magicLink, {
         method: "POST",
         body: JSON.stringify(data),

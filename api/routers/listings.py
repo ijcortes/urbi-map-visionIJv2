@@ -1621,7 +1621,6 @@ class AgenteDirectorio(BaseModel):
     nombre: str
     foto_url: Optional[str] = None
     telefono: str
-    email: str
     zonas: list[str] = []
     agencia_nombre: Optional[str] = None
     agencia_verificada: bool = False
@@ -1656,7 +1655,7 @@ rev AS (
     FROM agent_review
     GROUP BY agent_id
 )
-SELECT a.id::text, a.slug, a.nombre, a.foto_url, a.telefono, a.email,
+SELECT a.id::text, a.slug, a.nombre, a.foto_url, a.telefono,
        COALESCE(array_agg(DISTINCT sp.zona_nombre) FILTER (WHERE sp.zona_nombre IS NOT NULL), '{}') AS zonas,
        agcy.agencia_nombre, COALESCE(agcy.agencia_verificada, false) AS agencia_verificada,
        rev.rating_promedio, COALESCE(rev.n_resenas, 0) AS n_resenas
@@ -1669,7 +1668,7 @@ LEFT JOIN LATERAL (
     WHERE am2.agent_id = a.id LIMIT 1
 ) agcy ON true
 WHERE a.estado = 'activo'
-GROUP BY a.id, a.slug, a.nombre, a.foto_url, a.telefono, a.email,
+GROUP BY a.id, a.slug, a.nombre, a.foto_url, a.telefono,
          agcy.agencia_nombre, agcy.agencia_verificada, rev.rating_promedio, rev.n_resenas
 ORDER BY a.nombre
 """
@@ -2034,7 +2033,7 @@ rev AS (
            COUNT(*)::int AS n_resenas
     FROM agent_review GROUP BY agent_id
 )
-SELECT a.id::text, a.slug, a.nombre, a.foto_url, a.telefono, a.email,
+SELECT a.id::text, a.slug, a.nombre, a.foto_url, a.telefono,
        COALESCE(array_agg(DISTINCT sp.zona_nombre) FILTER (WHERE sp.zona_nombre IS NOT NULL), '{}') AS zonas,
        agcy.agencia_nombre, COALESCE(agcy.agencia_verificada, false) AS agencia_verificada,
        rev.rating_promedio, COALESCE(rev.n_resenas, 0) AS n_resenas
@@ -2047,7 +2046,7 @@ LEFT JOIN LATERAL (
     FROM agency_member am2 JOIN agency ag ON ag.id = am2.agency_id
     WHERE am2.agent_id = a.id LIMIT 1
 ) agcy ON true
-GROUP BY a.id, a.slug, a.nombre, a.foto_url, a.telefono, a.email,
+GROUP BY a.id, a.slug, a.nombre, a.foto_url, a.telefono,
          agcy.agencia_nombre, agcy.agencia_verificada, rev.rating_promedio, rev.n_resenas
 ORDER BY rev.rating_promedio DESC NULLS LAST, a.nombre
 LIMIT 6
@@ -2103,7 +2102,6 @@ class ListingAgente(BaseModel):
     nombre: str
     telefono: str
     foto_url: Optional[str] = None
-    email: Optional[str] = None
     zona_nivel: str  # 'barrio' | 'comuna'
 
 
@@ -2121,7 +2119,7 @@ WITH lz AS (
     LIMIT 1
 ),
 ranked AS (
-    SELECT a.id::text AS agent_id, a.nombre, a.telefono, a.foto_url, a.email, s.zona_nivel::text AS zona_nivel,
+    SELECT a.id::text AS agent_id, a.nombre, a.telefono, a.foto_url, s.zona_nivel::text AS zona_nivel,
            ROW_NUMBER() OVER (
                PARTITION BY s.zona_nivel
                ORDER BY CASE WHEN am.rol::text = 'owner' THEN 0 ELSE 1 END, s.fecha_inicio
@@ -2135,7 +2133,7 @@ ranked AS (
     )
     WHERE s.estado = 'activa' AND CURRENT_DATE BETWEEN s.fecha_inicio AND s.fecha_fin
 )
-SELECT agent_id, nombre, telefono, foto_url, email, zona_nivel FROM ranked WHERE rn = 1
+SELECT agent_id, nombre, telefono, foto_url, zona_nivel FROM ranked WHERE rn = 1
 """
 
 
@@ -2150,7 +2148,7 @@ LIMIT 1
 """
 
 _AGENTE_FICHA_SQL = """
-SELECT a.id::text AS agent_id, a.nombre, a.telefono, a.foto_url, a.email
+SELECT a.id::text AS agent_id, a.nombre, a.telefono, a.foto_url
 FROM agent a WHERE a.id = $1::uuid AND a.estado = 'activo'
 """
 
@@ -2623,18 +2621,23 @@ async def reclamar_listing(
     current_user: dict = Depends(get_current_user),
 ):
     """Un dueño/agente reclama un listing YA scrapeado (sin dueño en el sistema).
-    El reclamo se guarda y enruta como LEAD al realtor de zona (intake/asignador);
-    el realtor verifica la propiedad al trabajar el lead — no hay gate de admin."""
+    El reclamo es una afirmación NO verificada: se guarda 'pendiente' y el admin lo
+    resuelve (GET/POST /admin/reclamos). Solo el PRIMER reclamo de un inmueble genera
+    lead al realtor de zona; los siguientes esperan al admin (sin intakes duplicados)."""
+    from api.services.reclamo_service import (
+        enrutar_reclamo, hay_reclamo_competidor, normalizar_telefono,
+    )
+    from api.utils.email import notify_admin_reclamo
+    from api.utils import ghl_client
     if not req.nombre.strip() or not req.telefono.strip():
         raise HTTPException(400, "Nombre y teléfono son obligatorios")
+    telefono = normalizar_telefono(req.telefono)
+    if telefono is None:
+        raise HTTPException(422, "Teléfono inválido: usa solo números (7 a 15 dígitos)")
 
     pool = get_pool()
-    # Reverse-lookup desde el hash int (mismo patrón que /vista) — trae lo que
-    # el intake necesita para asignar zona.
     row = await pool.fetchrow(
-        """SELECT url, fuente, lat, lon, tipo_operacion, tipo_inmueble,
-                  barrio_id, precio_cop, area_m2, habitaciones, banos
-           FROM staging.stg_listings_unificado
+        """SELECT url, fuente FROM staging.stg_listings_unificado
            WHERE ('x'||substr(md5(url),1,8))::bit(32)::int = $1
            LIMIT 1""",
         listing_id,
@@ -2645,6 +2648,7 @@ async def reclamar_listing(
         raise HTTPException(400, "Este inmueble ya tiene dueño en la plataforma")
 
     listing_url = row["url"]
+    compite = await hay_reclamo_competidor(pool, listing_url, current_user["id"])
     # Idempotente: unique(listing_url, usuario_id) → re-submit no duplica.
     inserted = await pool.fetchrow(
         """
@@ -2653,10 +2657,10 @@ async def reclamar_listing(
              email_contacto, matricula_declarada, mensaje)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         ON CONFLICT (listing_url, usuario_id) DO NOTHING
-        RETURNING id
+        RETURNING id::text
         """,
         current_user["id"], listing_url, row["fuente"],
-        req.nombre.strip(), req.telefono.strip(),
+        req.nombre.strip(), telefono,
         (req.email or "").strip() or None,
         (req.matricula_declarada or "").strip() or None,
         (req.mensaje or "").strip() or None,
@@ -2668,56 +2672,12 @@ async def reclamar_listing(
         )
         return {"ok": True, "estado": existing or "pendiente", "ya_reclamado": True}
 
-    # Enruta el reclamo como lead al realtor de zona (reusa intake/asignador del
-    # flujo owner-publish). El realtor verifica la propiedad trabajando el lead.
-    # Falla suave: si la asignación revienta, el reclamo YA quedó guardado.
-    operacion = "arriendo" if (row["tipo_operacion"] or "") == "arriendo" else "venta"
-    tipo_intake = _INTAKE_TIPO.get((row["tipo_inmueble"] or "").lower(), "apartamento")
-    if row["lat"] is not None and row["lon"] is not None:
-        try:
-            owner_id = await get_or_create_owner(current_user, pool)
-            barrio_id = row["barrio_id"]
-            zona_codigo = str(barrio_id) if barrio_id is not None else None
-            barrio_nom = municipio_nom = None
-            if barrio_id is not None:
-                brow = await pool.fetchrow(
-                    "SELECT nombre, municipio FROM raw.barrios WHERE id = $1", barrio_id
-                )
-                if brow:
-                    barrio_nom, municipio_nom = brow["nombre"], brow["municipio"]
-            intake_id = str(uuid.uuid4())
-            hab = int(row["habitaciones"]) if row["habitaciones"] is not None else None
-            ban = int(row["banos"]) if row["banos"] is not None else None
-            declaraciones = {"origen": "reclamo", "listing_url": listing_url,
-                             "matricula_declarada": (req.matricula_declarada or "").strip() or None}
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    """
-                    INSERT INTO intake (
-                        id, owner_id, listing_id, estado, operacion, tipo_inmueble,
-                        geom, municipio, barrio, zona_nivel, zona_codigo,
-                        direccion_aprox, precio_esperado, area_m2, habitaciones,
-                        banos, declaraciones
-                    ) VALUES (
-                        $1, $2, NULL, 'nuevo', $3, $4,
-                        ST_SetSRID(ST_MakePoint($5, $6), 4326), $7, $8, 'barrio', $9,
-                        $10, $11, $12, $13, $14, $15::jsonb
-                    )
-                    """,
-                    intake_id, owner_id, operacion, tipo_intake,
-                    row["lon"], row["lat"], municipio_nom, barrio_nom, zona_codigo,
-                    (req.mensaje or "").strip() or None, row["precio_cop"],
-                    row["area_m2"], hab, ban,
-                    json.dumps(declaraciones),
-                )
-            await asignar_intake(
-                SimpleNamespace(
-                    id=intake_id, estado="nuevo", agent_id=None,
-                    zona_codigo=zona_codigo, geom=f"POINT({row['lon']} {row['lat']})",
-                ),
-                pool,
-            )
-        except Exception:
-            logger.exception("reclamar_listing: intake/asignación falló para %s", listing_url)
-
+    # El admin se entera siempre (antes notify_admin_reclamo nunca se llamaba).
+    ghl_client.spawn(notify_admin_reclamo(
+        req.nombre.strip(), telefono, (req.email or "").strip(),
+        (req.matricula_declarada or "").strip(), listing_url, (req.mensaje or "").strip()))
+    if compite:
+        return {"ok": True, "estado": "pendiente", "en_disputa": True}
+    # Primer reclamo → lead al realtor de zona. Falla suave: el reclamo ya quedó guardado.
+    await enrutar_reclamo(pool, inserted["id"])
     return {"ok": True, "estado": "pendiente"}
