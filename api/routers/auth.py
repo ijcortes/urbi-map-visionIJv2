@@ -261,6 +261,9 @@ async def register(request: Request, background: BackgroundTasks, req: RegisterR
         return RegisterResponse()
     existing = await pool.fetchval("SELECT id FROM usuarios WHERE email = $1", req.email)
     if existing:
+        # Misma respuesta que un registro nuevo (no es oráculo de cuentas), pero el dueño del
+        # correo recibe un enlace de acceso en vez de quedarse esperando un mail que no llega (B10).
+        await _issue_magic_link(pool, background, req.email)
         return RegisterResponse()  # never touch an existing row from an anonymous call
 
     user_id = await pool.fetchval(
@@ -709,6 +712,7 @@ async def reset_password(request: Request, req: ResetPasswordRequest = Body(...)
 
 class MagicLinkRequest(BaseModel):
     email: EmailStr
+    habeas_data: bool = False  # autorización de tratamiento de datos (obligatoria, Ley 1581)
 
     _normalizar_email = field_validator("email")(_normalizar_email)
 
@@ -725,7 +729,10 @@ async def request_magic_link(
     """Send a one-click login link. Works whether or not the email is already
     registered — verifying it auto-creates the account, same trust model as
     Google Sign-In (a clicked link from their inbox proves email ownership)."""
+    from api.consent import exigir_habeas, registrar_consentimiento
+    exigir_habeas(req.habeas_data)  # siempre: no revela si el correo ya existe
     pool = get_pool()
+    await registrar_consentimiento(pool, req.email, 'magic_link')
     generic = {"message": "Si el correo existe o es válido, recibirás un link para ingresar."}
     await _issue_magic_link(pool, background, req.email)  # per-email throttle inside; same answer either way
     return generic
@@ -747,14 +754,20 @@ async def verify_magic_link(request: Request, req: MagicLinkVerifyRequest = Body
                 raise HTTPException(status_code=400, detail="Link inválido, expirado o ya utilizado")
             user = await conn.fetchrow(_USER_SELECT + " WHERE email = $1", email)
             if user is None:
+                # La autorización la dio quien pidió el link (checkbox del formulario) y quedó en la bitácora.
                 user_id = await conn.fetchval(
                     """
-                    INSERT INTO usuarios (email, password_hash, origen_registro, email_verificado)
-                    VALUES ($1, $2, 'magic_link', TRUE)
+                    INSERT INTO usuarios (email, password_hash, origen_registro, email_verificado,
+                                          habeas_data_aceptado, habeas_data_fecha, habeas_data_version)
+                    SELECT $1, $2, 'magic_link', TRUE, TRUE, NOW(), $3
+                    WHERE EXISTS (SELECT 1 FROM public.consentimiento_datos
+                                  WHERE lower(email) = $1 AND origen = 'magic_link')
                     RETURNING id
                     """,
-                    email, _hash_password(secrets.token_urlsafe(32)),
+                    email, _hash_password(secrets.token_urlsafe(32)), HABEAS_DATA_VERSION,
                 )
+                if user_id is None:
+                    raise HTTPException(status_code=400, detail="Link inválido, expirado o ya utilizado")
                 user = await conn.fetchrow(_USER_SELECT + " WHERE id = $1", user_id)
             elif not user["activo"]:
                 raise HTTPException(status_code=403, detail="Cuenta desactivada")
