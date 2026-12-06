@@ -9,11 +9,11 @@ def test_periodo_anterior():
 
 
 class Pool:
-    def __init__(self, metricas, claim=True):
-        self.metricas, self.claim, self.deleted = metricas, claim, 0
+    def __init__(self, metricas, claim=True, zonas=None):
+        self.metricas, self.claim, self.deleted, self.zonas = metricas, claim, 0, zonas
 
     async def fetch(self, sql, *a):
-        return [{"id": "a1", "usuario_id": 1, "nombre": "Ana", "email": "a@x.co"}]
+        return [{"id": "a1", "usuario_id": 1, "nombre": "Ana", "email": "a@x.co", "zonas": self.zonas}]
 
     async def fetchrow(self, sql, *a):
         return self.metricas
@@ -58,3 +58,19 @@ async def test_fallo_de_email_libera_el_claim(monkeypatch):
     pool = Pool(M)
     r = await svc.enviar_reportes(pool, date(2026, 12, 1))
     assert r["fallaron"] == 1 and pool.deleted == 1
+
+
+async def test_slot_sin_trafico_recibe_senal(monkeypatch):
+    sent = []
+
+    async def fake(to, subject, html):
+        sent.append(html)
+    import api.utils.email as em
+    monkeypatch.setattr(em, "send_email", fake)
+    r = await svc.enviar_reportes(Pool(CERO, zonas="barrio 10"), date(2026, 12, 1))
+    assert r["enviados"] == 1 and "no registró vistas ni contactos" in sent[0]
+
+
+async def test_sin_slot_y_sin_trafico_no_envia(monkeypatch):
+    r = await svc.enviar_reportes(Pool(CERO), date(2026, 12, 1))
+    assert r == {"enviados": 0, "sin_actividad": 1, "fallaron": 0}

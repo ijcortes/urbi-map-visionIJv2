@@ -8,6 +8,9 @@ from api.db import get_pool
 from api.dependencies import get_current_user
 from api.limiter import limiter
 from api.utils import ghl_client
+from api.utils.negocios import (
+    CATEGORIAS_TIENDA, MAX_PENDIENTES_POR_USUARIO, PLANES_NEGOCIO, validar_barrio,
+)
 from api.utils.urls import require_plain_text, require_safe_url
 
 logger = logging.getLogger(__name__)
@@ -64,6 +67,20 @@ class AplicarIn(BaseModel):
     barrio_id: Optional[int] = None
     plan_tipo: Optional[str] = Field(None, max_length=40)
     mensaje: Optional[str] = Field(None, max_length=1000)
+    habeas_data: bool = False  # autorización de tratamiento de datos (obligatoria, Ley 1581)
+
+    # Se muestran en el correo al admin / nota de GHL: sin HTML.
+    _v_nombre = field_validator("nombre_negocio")(require_plain_text(160))
+    _v_tel = field_validator("telefono")(require_plain_text(30))
+    _v_cat = field_validator("categoria")(require_plain_text(80))
+    _v_msg = field_validator("mensaje")(require_plain_text(1000))
+
+    @field_validator("plan_tipo")
+    @classmethod
+    def _plan_valido(cls, v):
+        if v is not None and v not in PLANES_NEGOCIO:
+            raise ValueError("plan_tipo debe ser free, hotspot o featured")
+        return v
 
 
 class AplicarOut(BaseModel):
@@ -75,10 +92,16 @@ class AplicarOut(BaseModel):
 @router.post("/aplicar", response_model=AplicarOut)
 @limiter.limit("5/minute")
 async def aplicar_negocio(request: Request, body: AplicarIn = Body(...), pool=Depends(get_pool)):
-    # Dedup: mismo correo en las últimas 24 h → devolvemos la misma solicitud (sin duplicar fila ni push a GHL).
+    from api.consent import exigir_habeas, registrar_consentimiento
+    exigir_habeas(body.habeas_data)
+    await registrar_consentimiento(pool, body.email, 'negocio')
+    await validar_barrio(pool, body.barrio_id)
+    # Dedup: misma solicitud (correo + negocio) en las últimas 24 h → devolvemos la anterior sin duplicar
+    # fila ni push a GHL. Un negocio DISTINTO con el mismo correo (dueño de 2 locales) sí se guarda.
     previa = await pool.fetchval(
-        "SELECT id FROM public.leads_negocio WHERE lower(email) = $1 AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1",
-        body.email.lower(),
+        "SELECT id FROM public.leads_negocio WHERE lower(email) = $1 AND lower(nombre_negocio) = $2 "
+        "AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1",
+        body.email.lower(), body.nombre_negocio.strip().lower(),
     )
     if previa:
         return AplicarOut(ok=True, lead_id=previa, mensaje="Gracias por tu interés. Te contactaremos en las próximas 24 horas.")
@@ -317,12 +340,12 @@ WITH ranked AS (
         b.nombre AS barrio_nombre,
         ROW_NUMBER() OVER (
             PARTITION BY t.categoria
-            ORDER BY t.rating_google DESC, t.nombre ASC
+            ORDER BY t.destacado DESC, t.rating_google DESC NULLS LAST, t.nombre ASC
         ) AS rn
     FROM public.tiendas t
     LEFT JOIN raw.barrios b ON t.barrio_id = b.id
     WHERE t.activo        = TRUE
-      AND t.rating_google >= 4.8
+      AND (t.rating_google >= 4.8 OR t.subido_por IS NOT NULL)
       AND t.categoria     = ANY($3::text[])
       AND (
         ($5::int IS NOT NULL AND t.barrio_id IN (
@@ -342,7 +365,7 @@ WITH ranked AS (
         OR ($5::int IS NULL AND $2::int IS NULL AND $4::text IS NULL AND t.ciudad_id = $1)
       )
 )
-SELECT * FROM ranked WHERE rn = 1 ORDER BY rating_google DESC LIMIT 4
+SELECT * FROM ranked WHERE rn = 1 ORDER BY rating_google DESC NULLS LAST, nombre ASC LIMIT 4
 """
 
 
@@ -397,6 +420,14 @@ class MiNegocioIn(BaseModel):
     _v_whatsapp = field_validator("whatsapp")(require_plain_text(30))
     _v_instagram = field_validator("instagram")(require_plain_text(100))
 
+    @field_validator("categoria")
+    @classmethod
+    def _categoria_valida(cls, v):
+        v = (v or "").strip().lower()
+        if v not in CATEGORIAS_TIENDA:
+            raise ValueError("categoría no válida")
+        return v
+
 
 class MiNegocioOut(BaseModel):
     id: int
@@ -414,6 +445,19 @@ async def submit_negocio(
     """Negocio subido por su dueño. Queda con activo=FALSE hasta que admin lo
     apruebe (admin.py POST /admin/tiendas/{id}/aprobar) — el directorio público
     y todas las queries de comunidad.py ya filtran activo=TRUE."""
+    await validar_barrio(pool, body.barrio_id)
+    # Sin duplicados: mismo dueño + mismo nombre + mismo barrio (activo o pendiente) → 409.
+    dup = await pool.fetchval(
+        "SELECT id FROM public.tiendas WHERE subido_por = $1 AND lower(nombre) = $2 "
+        "AND barrio_id IS NOT DISTINCT FROM $3 LIMIT 1",
+        current_user["id"], body.nombre.strip().lower(), body.barrio_id,
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail="Ya registraste este negocio en ese barrio")
+    pendientes = await pool.fetchval(
+        "SELECT COUNT(*) FROM public.tiendas WHERE subido_por = $1 AND activo = FALSE", current_user["id"])
+    if pendientes >= MAX_PENDIENTES_POR_USUARIO:
+        raise HTTPException(status_code=429, detail="Tienes demasiados negocios pendientes de aprobación")
     try:
         row = await pool.fetchrow(
             """
@@ -434,9 +478,32 @@ async def submit_negocio(
     from api.utils import ghl_client
     ghl_client.spawn(ghl_client.sync_contact_safe(
         current_user.get("email"), body.nombre, body.telefono or body.whatsapp,
-        ["negocio-local", "negocio-pendiente"], "mi-negocio"))
+        ["local-business", "pending-business"], "my-business"))
     from api.utils.email import notify_admin_negocio
     ghl_client.spawn(notify_admin_negocio("Negocio nuevo pendiente de aprobar", body.nombre,
                                           current_user.get("email") or "", body.telefono or body.whatsapp or "",
                                           "Aprobar en /admin → tiendas pendientes"))
     return MiNegocioOut(id=row["id"], estado="pendiente")
+
+
+class MiNegocioItem(BaseModel):
+    id: int
+    nombre: str
+    categoria: Optional[str]
+    barrio_id: Optional[int]
+    estado: str  # pendiente | activo
+    created_at: Optional[str]
+
+
+@router.get("/mis-negocios", response_model=list[MiNegocioItem])
+async def mis_negocios(current_user: dict = Depends(get_current_user), pool=Depends(get_pool)):
+    """Negocios subidos por el usuario logueado, con su estado de aprobación."""
+    rows = await pool.fetch(
+        "SELECT id, nombre, categoria, barrio_id, activo, created_at FROM public.tiendas "
+        "WHERE subido_por = $1 ORDER BY created_at DESC LIMIT 50", current_user["id"])
+    return [
+        MiNegocioItem(id=r["id"], nombre=r["nombre"], categoria=r["categoria"], barrio_id=r["barrio_id"],
+                      estado="activo" if r["activo"] else "pendiente",
+                      created_at=r["created_at"].isoformat() if r["created_at"] else None)
+        for r in rows
+    ]

@@ -4,6 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 
+from api.consent import exigir_habeas, registrar_consentimiento
 from api.db import get_pool
 from api.limiter import limiter
 from api.utils import ghl_client
@@ -17,6 +18,7 @@ class AplicarAfiliadoIn(BaseModel):
     email: EmailStr = Field(max_length=254)
     telefono: Optional[str] = Field(None, max_length=30)
     canal: Optional[str] = Field(None, max_length=200)
+    habeas_data: bool = False  # autorización de tratamiento de datos (obligatoria, Ley 1581)
 
 
 class AplicarOut(BaseModel):
@@ -28,6 +30,8 @@ class AplicarOut(BaseModel):
 @router.post("/aplicar", response_model=AplicarOut)
 @limiter.limit("5/minute")
 async def aplicar_afiliado(request: Request, body: AplicarAfiliadoIn = Body(...), pool=Depends(get_pool)):
+    exigir_habeas(body.habeas_data)
+    await registrar_consentimiento(pool, body.email, 'afiliado')
     # Dedup: mismo correo en las últimas 24 h → devolvemos la misma solicitud (sin duplicar fila ni push a GHL).
     previa = await pool.fetchval(
         "SELECT id FROM public.aplicacion_referidor WHERE lower(email) = $1 AND tipo = 'afiliado' AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1",

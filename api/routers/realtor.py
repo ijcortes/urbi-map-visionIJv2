@@ -1286,6 +1286,11 @@ async def actualizar_visita(
                            OR (sp.zona_nivel = 'comuna' AND sp.zona_codigo = bc.cd_comuna::text))
                     JOIN agency_member am ON am.agency_id = sp.agency_id AND am.agent_id = $1
                     WHERE s.url = v.listing_url
+                      -- G2: si la visita ya está ruteada a un agente, el patrocinio solo da
+                      -- permiso cuando ese agente es de la MISMA agencia (no cancelar ajenas).
+                      AND (v.agent_id IS NULL OR EXISTS (
+                            SELECT 1 FROM agency_member am2
+                            WHERE am2.agency_id = sp.agency_id AND am2.agent_id = v.agent_id))
                 )
             )
             RETURNING v.id

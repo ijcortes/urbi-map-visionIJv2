@@ -4,7 +4,7 @@ from typing import Optional
 
 import bcrypt
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.db import get_pool
 from api.dependencies import get_current_user
@@ -1441,7 +1441,9 @@ async def aprobar_tienda(request: Request, tienda_id: int, admin: dict = Depends
     )
     if not row:
         raise HTTPException(status_code=404, detail="Negocio no encontrado o ya activo")
-    await _audit(pool, admin, "aprobar_tienda", "tienda", str(tienda_id), None, request)
+    from api.utils.negocios import geocodificar_tienda
+    geo = await geocodificar_tienda(pool, tienda_id)  # sin pin no hay mapa: punto dentro del barrio
+    await _audit(pool, admin, "aprobar_tienda", "tienda", str(tienda_id), {"geocodificada": geo}, request)
     ghl_client.spawn(ghl_client.sync_tienda(tienda_id))
     dueno = await pool.fetchrow(
         "SELECT t.nombre, u.email FROM tiendas t LEFT JOIN usuarios u ON u.id = t.subido_por WHERE t.id = $1",
@@ -1452,6 +1454,91 @@ async def aprobar_tienda(request: Request, tienda_id: int, admin: dict = Depends
         ghl_client.spawn(notify_tienda_aprobada(
             dueno["email"], dueno["nombre"], os.getenv("APP_URL", "https://medellin.social")))
     return {"id": tienda_id, "activo": True}
+
+
+# ── Leads de negocio (formulario /negocios/unirse) → tienda ───────────────────
+
+@router.get("/leads-negocio")
+async def list_leads_negocio(estado: Optional[str] = Query("nuevo"), admin: dict = Depends(require_admin)):
+    pool = get_pool()
+    rows = await pool.fetch(
+        """
+        SELECT l.id, l.nombre_negocio, l.email, l.telefono, l.categoria, l.barrio_id, b.nombre AS barrio,
+               l.plan_tipo, l.mensaje, l.estado, l.tienda_id, l.nota, l.created_at
+        FROM leads_negocio l LEFT JOIN raw.barrios b ON b.id = l.barrio_id
+        WHERE ($1::text IS NULL OR l.estado = $1)
+        ORDER BY l.created_at ASC LIMIT 200
+        """,
+        estado,
+    )
+    return [{**dict(r), "created_at": r["created_at"].isoformat() if r["created_at"] else None} for r in rows]
+
+
+class LeadConvertir(BaseModel):
+    categoria: Optional[str] = None  # clave de tiendas.categoria; si falta se usa 'otro'
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lon: Optional[float] = Field(None, ge=-180, le=180)
+
+
+@router.post("/leads-negocio/{lead_id}/convertir")
+@limiter.limit("30/minute")
+async def convertir_lead_negocio(request: Request, lead_id: int, body: LeadConvertir = Body(default=LeadConvertir()),
+                                 admin: dict = Depends(require_admin)):
+    """Puente lead → tienda: crea el negocio ACTIVO (el admin lo está aprobando), con pin en el
+    mapa (lat/lon dados o centroide del barrio). El plan queda 'free': activar un plan pagado es
+    el paso de cobro (aún no construido)."""
+    from api.utils.negocios import CATEGORIAS_TIENDA, geocodificar_tienda
+    pool = get_pool()
+    cat = (body.categoria or "otro").strip().lower()
+    if cat not in CATEGORIAS_TIENDA:
+        raise HTTPException(status_code=422, detail="categoría no válida")
+    if (body.lat is None) != (body.lon is None):
+        raise HTTPException(status_code=422, detail="lat y lon van juntos")
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            lead = await conn.fetchrow("SELECT * FROM leads_negocio WHERE id = $1 FOR UPDATE", lead_id)
+            if not lead:
+                raise HTTPException(status_code=404, detail="Lead no encontrado")
+            if lead["estado"] == "convertido" or lead["tienda_id"]:
+                raise HTTPException(status_code=409, detail="Lead ya convertido")
+            dup = await conn.fetchval(
+                "SELECT id FROM tiendas WHERE lower(nombre) = lower($1) AND barrio_id IS NOT DISTINCT FROM $2 LIMIT 1",
+                lead["nombre_negocio"], lead["barrio_id"])
+            if dup:
+                raise HTTPException(status_code=409, detail=f"Ya existe el negocio (tienda {dup}) en ese barrio")
+            dueno = await conn.fetchval("SELECT id FROM usuarios WHERE lower(email) = lower($1)", lead["email"])
+            tid = await conn.fetchval(
+                """
+                INSERT INTO tiendas (nombre, categoria, barrio_id, telefono, subido_por, activo, verificado, lat, lon)
+                VALUES ($1, $2, $3, $4, $5, TRUE, FALSE, $6, $7) RETURNING id
+                """,
+                lead["nombre_negocio"], cat, lead["barrio_id"], lead["telefono"], dueno, body.lat, body.lon)
+            await conn.execute(
+                "UPDATE leads_negocio SET estado='convertido', tienda_id=$2, updated_at=NOW() WHERE id=$1",
+                lead_id, tid)
+    geo = await geocodificar_tienda(pool, tid)
+    await _audit(pool, admin, "convertir_lead_negocio", "lead_negocio", str(lead_id),
+                 {"tienda_id": tid, "geocodificada": geo}, request)
+    ghl_client.spawn(ghl_client.sync_tienda(tid))
+    return {"lead_id": lead_id, "tienda_id": tid, "activo": True}
+
+
+class LeadDescartar(BaseModel):
+    nota: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/leads-negocio/{lead_id}/descartar")
+@limiter.limit("30/minute")
+async def descartar_lead_negocio(request: Request, lead_id: int, body: LeadDescartar = Body(default=LeadDescartar()),
+                                 admin: dict = Depends(require_admin)):
+    pool = get_pool()
+    row = await pool.fetchrow(
+        "UPDATE leads_negocio SET estado='descartado', nota=$2, updated_at=NOW() "
+        "WHERE id=$1 AND estado IN ('nuevo','contactado') RETURNING id", lead_id, body.nota)
+    if not row:
+        raise HTTPException(status_code=404, detail="Lead no encontrado o ya resuelto")
+    await _audit(pool, admin, "descartar_lead_negocio", "lead_negocio", str(lead_id), None, request)
+    return {"lead_id": lead_id, "estado": "descartado"}
 
 
 # ── SMTP Test ──────────────────────────────────────────────────────────────────

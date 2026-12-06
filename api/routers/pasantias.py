@@ -4,6 +4,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 
+from api.consent import exigir_habeas, registrar_consentimiento
 from api.db import get_pool
 from api.limiter import limiter
 
@@ -18,6 +19,7 @@ class AplicarPasantiaIn(BaseModel):
     programa_semestre: str = Field(min_length=1, max_length=120)
     ruta_interes: Literal["media", "growth", "bizdev"]
     mensaje: Optional[str] = Field(None, max_length=1000)
+    habeas_data: bool = False  # autorización de tratamiento de datos (obligatoria, Ley 1581)
 
 
 class AplicarOut(BaseModel):
@@ -29,6 +31,8 @@ class AplicarOut(BaseModel):
 @router.post("/aplicar", response_model=AplicarOut)
 @limiter.limit("5/minute")
 async def aplicar_pasantia(request: Request, body: AplicarPasantiaIn = Body(...), pool=Depends(get_pool)):
+    exigir_habeas(body.habeas_data)
+    await registrar_consentimiento(pool, body.email, 'pasantia')
     # Dedup: mismo correo en las últimas 24 h → devolvemos la misma solicitud (sin duplicar fila ni push a GHL).
     previa = await pool.fetchval(
         "SELECT id FROM public.aplicaciones_pasantia WHERE lower(email) = $1 AND created_at > NOW() - INTERVAL '24 hours' LIMIT 1",
@@ -51,7 +55,7 @@ async def aplicar_pasantia(request: Request, body: AplicarPasantiaIn = Body(...)
         logger.exception("Error inesperado")
         raise HTTPException(status_code=500, detail="Error interno del servidor")
     from api.utils import ghl_client
-    ghl_client.spawn(ghl_client.sync_contact_safe(body.email, body.nombre, body.telefono, ["pasante"], "pasantias"))
+    ghl_client.spawn(ghl_client.sync_contact_safe(body.email, body.nombre, body.telefono, ["intern"], "internships"))
     return AplicarOut(
         ok=True,
         aplicacion_id=row["id"],

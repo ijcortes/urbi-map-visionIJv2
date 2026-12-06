@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import smtplib
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from typing import Literal, Optional
 
@@ -113,6 +113,8 @@ class VisitaRequest(BaseModel):
     presupuesto: Optional[Literal["<200M", "200-500M", "500-1000M", ">1000M"]] = None
     plazo: Optional[Literal["ya", "1-3m", "3-6m", "explorando"]] = None
     credito: Optional[Literal["contado", "aprobado", "en_tramite", "no"]] = None
+    # Autorización de tratamiento de datos: obligatoria si no hay sesión (la cuenta ya la firmó al registrarse).
+    habeas_data: bool = False
 
 
 # Prospecto (#7): resuelve el realtor patrocinador de la zona del inmueble a partir
@@ -148,12 +150,23 @@ async def crear_visita(
     user: Optional[dict] = Depends(get_optional_user),
     pool=Depends(get_pool),
 ):
+    if not user:
+        from api.consent import exigir_habeas
+        exigir_habeas(req.habeas_data)
+        from api.consent import registrar_consentimiento
+        await registrar_consentimiento(pool, f"tel:{(req.telefono or '').strip()}", 'visita')
     fecha = None
     if req.fecha_visita:
         try:
             fecha = datetime.fromisoformat(req.fecha_visita.replace("Z", "+00:00"))
         except ValueError:
             raise HTTPException(status_code=400, detail="fecha_visita inválida (ISO 8601)")
+        if fecha.tzinfo is None:  # sin zona horaria → se interpreta como hora de Colombia (UTC-5)
+            fecha = fecha.replace(tzinfo=timezone(timedelta(hours=-5)))
+        if fecha < datetime.now(timezone.utc):
+            raise HTTPException(status_code=400, detail="La fecha de la visita debe ser futura")
+    if not (req.telefono or "").strip() and not user:
+        raise HTTPException(status_code=422, detail="Se requiere un teléfono o iniciar sesión para contactarte")
     async with pool.acquire() as conn:
         # La URL debe ser un inmueble real (listing propio o scrapeado): evita visitas
         # fantasma y que el cliente dispare emails/pushes con URLs inventadas.
@@ -188,13 +201,19 @@ async def crear_visita(
             agent_id = await conn.fetchval(_VISITA_ZONA_AGENT_SQL, req.listing_url)
         # Realtor Preferido: el comprador aceptó que el realtor mostrado en la página
         # (rotación de /realtor-preferido/siguiente) lo contacte → el lead va a ese
-        # agente. Solo se honra si tiene un slot activo vigente (no se confía en el cliente).
+        # agente. Solo se honra si tiene un slot activo vigente EN LA ZONA del inmueble (no se confía en el cliente; evita steering).
         if agent_id is None and req.agent_id:
             agent_id = await conn.fetchval(
                 "SELECT a.id FROM agent a WHERE a.id = $1::uuid AND a.estado::text = 'activo' "
-                "AND EXISTS (SELECT 1 FROM realtor_preferido_slot s WHERE s.agent_id = a.id "
-                "AND s.estado = 'activo' AND (s.fecha_fin IS NULL OR s.fecha_fin >= CURRENT_DATE))",
-                req.agent_id,
+                "AND EXISTS (SELECT 1 FROM realtor_preferido_slot s, "
+                "  (SELECT l.barrio_id, bc.cd_comuna FROM staging.stg_listings_unificado l "
+                "   LEFT JOIN analytics.barrios_cd bc ON bc.barrio_id = l.barrio_id "
+                "   WHERE l.url = $2 LIMIT 1) lz "
+                "WHERE s.agent_id = a.id AND s.estado = 'activo' "
+                "AND (s.fecha_fin IS NULL OR s.fecha_fin >= CURRENT_DATE) "
+                "AND ((s.zona_nivel = 'barrio' AND s.zona_codigo = lz.barrio_id::text) "
+                "  OR (s.zona_nivel = 'comuna' AND s.zona_codigo = lz.cd_comuna::text)))",
+                req.agent_id, req.listing_url,
             )
         row = await conn.fetchrow(
             """
