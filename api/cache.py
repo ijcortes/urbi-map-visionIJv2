@@ -746,6 +746,19 @@ async def insert_listing_into_cache(pool: Any, listing_id: str) -> None:
     logger.info("[cache] listing %s insertado al mapa (on-publish)", url)
 
 
+async def remove_listing_from_cache(pool: Any, listing_id: str) -> None:
+    """Saca un listing del mapa al instante (cerrar/pausar/rechazar/re-moderar).
+    Best-effort: el refresh horario es el respaldo."""
+    url = str(listing_id)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "DELETE FROM staging.stg_listings_unificado WHERE listing_uid = $1", url + "_ls")
+            await conn.execute(
+                "DELETE FROM analytics.listings_georef WHERE url = $1", url)
+    logger.info("[cache] listing %s retirado del mapa", url)
+
+
 async def _cleanup_token_blacklist(pool: Any) -> None:
     # token_blacklist crece con cada logout/refresh; a los 30 días (JWT_EXPIRY_DAYS)
     # el token ya expiró por sí solo → la fila es inútil. Purga en la tarea horaria.

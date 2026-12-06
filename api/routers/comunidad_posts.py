@@ -33,6 +33,7 @@ class PostSubmitIn(BaseModel):
     barrio_id: Optional[int] = None
     municipio: Optional[str] = Field(default=None, max_length=120)
     categoria: Optional[str] = Field(default=None, max_length=60)
+    habeas_data: bool = False  # autorización de tratamiento de datos (obligatoria, Ley 1581)
 
     _validar_imagen = field_validator("imagen_url")(require_safe_url)
     _validar_enlace = field_validator("enlace_url")(require_safe_url)
@@ -102,6 +103,9 @@ async def list_posts(
 @limiter.limit("5/minute")
 async def submit_post(request: Request, body: PostSubmitIn = Body(...), pool=Depends(get_pool)):
     """Post abierto (sin login). Queda estado='pendiente' hasta aprobación admin."""
+    from api.consent import exigir_habeas, registrar_consentimiento
+    exigir_habeas(body.habeas_data)
+    await registrar_consentimiento(pool, body.autor_email, 'post')
     try:
         row = await pool.fetchrow(
             """

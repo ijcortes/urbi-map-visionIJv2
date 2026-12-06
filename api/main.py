@@ -178,7 +178,14 @@ async def health():
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start = time.time()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:  # noqa: BLE001
+        # Un 500 que escapa de aquí lo sirve ServerErrorMiddleware POR FUERA de CORS: sin
+        # Access-Control-Allow-Origin el navegador muestra "CORS" en vez del error real (B12).
+        # Aquí (dentro de CORS) devolvemos el 500 como JSON para que lleve las cabeceras.
+        logger.exception("unhandled_error", method=request.method, path=request.url.path)
+        response = JSONResponse(status_code=500, content={"detail": "Error interno del servidor"})
     logger.info(
         "request",
         method=request.method,

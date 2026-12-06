@@ -53,6 +53,20 @@ def _hay_actividad(m: Dict[str, int]) -> bool:
     return any(m[k] for k in ("vistas_mapa", "aperturas", "visitas_recibidas", "clics_contacto"))
 
 
+def _html_sin_trafico(nombre: str, inicio: date, zonas: str) -> str:
+    """Señal para quien tiene slot Preferido y no tuvo tráfico: es justo el que cancela."""
+    from api.utils.email import esc
+
+    app_url = os.getenv("APP_URL", "https://medellin.social")
+    return f"""
+    <h3 style="color:#1D9E75">Tu {_MESES[inicio.month - 1]} en Medellín Social</h3>
+    <p>Hola {esc(nombre)}, este mes tu zona ({esc(zonas)}) no registró vistas ni contactos hacia ti.</p>
+    <p>Lo que más mueve esto: foto y bio completas, un teléfono con WhatsApp que atiendas, y al menos un
+    inmueble propio publicado. Revisa tu perfil y escríbenos si necesitas ayuda.</p>
+    <p><a href="{app_url}/realtor/dashboard" style="color:#085041;font-weight:600">Revisar mi perfil →</a></p>
+    """
+
+
 def _html(nombre: str, inicio: date, m: Dict[str, int]) -> str:
     from api.utils.email import esc
 
@@ -80,13 +94,17 @@ async def enviar_reportes(pool: Any, hoy: Optional[date] = None) -> Dict[str, in
     inicio, fin = periodo_anterior(hoy)
     enviados = sin_actividad = fallaron = 0
     agentes = await pool.fetch(
-        "SELECT id, usuario_id, nombre, email FROM agent "
-        "WHERE estado::text = 'activo' AND email IS NOT NULL AND email <> ''"
+        "SELECT a.id, a.usuario_id, a.nombre, a.email, z.zonas "
+        "FROM agent a LEFT JOIN LATERAL ("
+        "  SELECT string_agg(DISTINCT s.zona_nivel || ' ' || s.zona_codigo, ', ') AS zonas "
+        "  FROM realtor_preferido_slot s WHERE s.agent_id = a.id AND s.estado = 'activo') z ON true "
+        "WHERE a.estado::text = 'activo' AND a.email IS NOT NULL AND a.email <> ''"
     )
     for a in agentes:
         try:
             m = dict(await pool.fetchrow(_METRICAS_SQL, a["id"], a["usuario_id"], inicio, fin))
-            if not _hay_actividad(m):
+            hay = _hay_actividad(m)
+            if not hay and not a["zonas"]:
                 sin_actividad += 1
                 continue
             claimed = await pool.fetchval(
@@ -95,8 +113,9 @@ async def enviar_reportes(pool: Any, hoy: Optional[date] = None) -> Dict[str, in
             if not claimed:
                 continue  # ya enviado este periodo
             try:
-                await send_email(a["email"], f"Tu resultado de {_MESES[inicio.month - 1]} en Medellín Social",
-                                 _html(a["nombre"] or "", inicio, m))
+                html = (_html(a["nombre"] or "", inicio, m) if hay
+                        else _html_sin_trafico(a["nombre"] or "", inicio, a["zonas"]))
+                await send_email(a["email"], f"Tu resultado de {_MESES[inicio.month - 1]} en Medellín Social", html)
                 enviados += 1
             except Exception:
                 # liberar para que el siguiente run lo reintente

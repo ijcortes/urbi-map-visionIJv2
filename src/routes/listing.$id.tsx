@@ -1,3 +1,4 @@
+import { AgenteOnly } from "@/components/LockedField";
 import { Name } from "@/lib/i18n";
 import { seo } from "@/lib/seo";
 import { useEffect } from "react";
@@ -486,12 +487,14 @@ export function ListingDetailContent({
                   <div className="mt-1 text-xs text-muted-foreground">
                     Simulación detallada con costos, impuestos y proyecciones — próximamente
                   </div>
-                  <Link
-                    to="/simulador"
-                    className="mt-3 inline-block text-xs text-primary underline"
-                  >
-                    Usar simulador completo →
-                  </Link>
+                  <AgenteOnly>
+                    <Link
+                      to="/simulador"
+                      className="mt-3 inline-block text-xs text-primary underline"
+                    >
+                      Usar simulador completo →
+                    </Link>
+                  </AgenteOnly>
                 </div>
                 </>
               </section>
