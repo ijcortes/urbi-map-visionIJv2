@@ -73,6 +73,14 @@ const SITEMAP_PATHS = [
   '/pasantias', '/afiliado', '/embajador', '/planes/listing-member', '/planes/featured-realtor',
   '/planes/hot-spot', '/planes/deal',
 ];
+// Páginas de barrio/comuna/municipio (src/components/comunidad/BarrioContext.tsx BARRIOS,
+// sin 'todos'). Un test (api/tests o src/__tests__/seoSitemap.test.ts) falla si divergen.
+const BARRIO_SLUGS = [
+  'el-poblado', 'laureles', 'belen', 'robledo', 'aranjuez', 'castilla', 'manrique',
+  'buenos-aires', 'la-candelaria', 'guayabal', 'san-javier', 'popular', 'santa-cruz',
+  'doce-de-octubre', 'villa-hermosa', 'envigado', 'sabaneta', 'itagui', 'la-estrella', 'bello', 'caldas', 'copacabana',
+];
+const BARRIO_PATHS = BARRIO_SLUGS.flatMap((b) => [`/barrio/${b}`, `/eventos/${b}`]);
 // Bots de IA / data-scrapers con bloqueo total. Los buscadores (Googlebot,
 // Bingbot) NO están aquí: se permiten para indexación (ver "User-agent: *").
 // robots.txt es solo un aviso; la barrera real la aplica la API
@@ -129,7 +137,7 @@ async function listingIds() {
   return listingIdsCache.ids;
 }
 async function sitemapXml() {
-  const fijas = SITEMAP_PATHS.map((p) => `  <url><loc>${SITE_URL}${p === '/' ? '/' : p}</loc></url>`);
+  const fijas = [...SITEMAP_PATHS, ...BARRIO_PATHS].map((p) => `  <url><loc>${SITE_URL}${p === '/' ? '/' : p}</loc></url>`);
   const ids = (await listingIds()).slice(0, 49_000).filter((x) => /^-?\d+$/.test(String(x?.id)));
   const dinamicas = ids.map((x) => {
     const lm = typeof x.fecha === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x.fecha) ? `<lastmod>${x.fecha.slice(0, 10)}</lastmod>` : '';

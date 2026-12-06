@@ -119,14 +119,18 @@ export function sortListings(list: ApiListing[], key: SortKey): ApiListing[] {
   }
 }
 
-function diasLabel(dias: number | null | undefined): string | null {
+export function diasLabel(dias: number | null | undefined, lang: "es" | "en" = "es"): string | null {
   if (dias == null || dias < 0) return null;
-  if (dias === 0) return "Publicado hoy";
-  if (dias === 1) return "Publicado ayer";
-  if (dias < 7)  return `${dias} días`;
-  if (dias < 30) return `${Math.floor(dias / 7)} semana${Math.floor(dias / 7) > 1 ? "s" : ""}`;
-  if (dias < 365) return `${Math.floor(dias / 30)} mes${Math.floor(dias / 30) > 1 ? "es" : ""}`;
-  return `+${Math.floor(dias / 365)} año${Math.floor(dias / 365) > 1 ? "s" : ""}`;
+  const en = lang === "en";
+  const pl = (n: number, es: [string, string], enw: [string, string]) =>
+    `${n} ${(en ? enw : es)[n > 1 ? 1 : 0]}`;
+  if (dias === 0) return en ? "Listed today" : "Publicado hoy";
+  if (dias === 1) return en ? "Listed yesterday" : "Publicado ayer";
+  if (dias < 7) return en ? `${dias} days` : `${dias} días`;
+  if (dias < 30) return pl(Math.floor(dias / 7), ["semana", "semanas"], ["week", "weeks"]);
+  if (dias < 365) return pl(Math.floor(dias / 30), ["mes", "meses"], ["month", "months"]);
+  const y = Math.floor(dias / 365);
+  return "+" + pl(y, ["año", "años"], ["year", "years"]);
 }
 
 function ListingCard({
@@ -388,7 +392,7 @@ function ListingCard({
         </div>
       )}
 
-      {diasLabel(listing.dias_en_mercado) && (
+      {diasLabel(listing.dias_en_mercado, lang) && (
         <div
           className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium"
           title={listing.fecha_publicacion ? `Publicado el ${listing.fecha_publicacion}` : undefined}
@@ -407,7 +411,7 @@ function ListingCard({
               ? "text-[#8A6A00]"
               : "text-[#CE1126]"
           }>
-            {diasLabel(listing.dias_en_mercado)}
+            {diasLabel(listing.dias_en_mercado, lang)}
             {(listing.dias_en_mercado ?? 0) > 90 && " · Lleva tiempo"}
           </span>
         </div>

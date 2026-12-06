@@ -27,6 +27,37 @@ jobs:
       - name: Tests del API (sin los que requieren DB)
         run: python -m pytest api/tests -q --ignore=api/tests/test_link_checker.py
 
+  db-desde-cero:
+    # B-15: una DB vacía debe llegar a `head` solo con alembic (lo que prod necesita para
+    # reconstruirse) y el crontab/run_job deben seguir válidos. Atrapa migraciones que
+    # dependen de tablas cargadas a mano.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: social
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: social
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U social" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://social:ci@localhost:5432/social
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+      - run: pip install -r api/requirements.txt pytest pytest-asyncio
+      - name: alembic upgrade head en DB vacía
+        run: alembic upgrade head
+      - name: Crontab y timeout de jobs
+        run: python -m pytest api/tests/test_g5_operacion.py -q
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 15

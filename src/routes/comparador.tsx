@@ -42,7 +42,8 @@ export const Route = createFileRoute("/comparador")({
     if (u.plan === "agente" || u.esAgente === true) {
       throw redirect({ href: "/realtor/dashboard?tab=comparador" });
     }
-    throw redirect({ to: "/planes", search: { audiencia: "agente" } });
+    // Herramienta del centro de agente: el comprador vuelve al mapa, no a precios de agente (G10/B2).
+    throw redirect({ to: "/map" });
   },
   component: ComparadorPage,
 });
@@ -984,7 +985,7 @@ function ComparadorPage() {
   // doesn't fire, so this is the real backstop against a non-agent seeing content.
   useEffect(() => { setAgentChecked(true); }, []);
   useEffect(() => {
-    if (agentChecked && !isAgente) navigate({ to: "/planes", search: { audiencia: "agente" } });
+    if (agentChecked && !isAgente) navigate({ to: "/map" });
   }, [agentChecked, isAgente, navigate]);
   if (agentChecked && !isAgente) return null;
 

@@ -3,8 +3,10 @@ import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useLogin, useMagicLinkRequest } from "@/hooks/useAuth";
 import { AlertCircle, Mail } from "@/lib/icons";
+import { HabeasCheckbox } from "@/components/ConsentFields";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { useT } from "@/lib/i18n";
+import { useCiudadStats } from "@/hooks/useBarrios";
 import { BarrioProvider } from "@/components/comunidad/BarrioContext";
 import { ComunidadNavbar } from "@/components/comunidad/ComunidadNavbar";
 import { K as TOKENS } from "@/design/tokens";
@@ -37,6 +39,7 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [magicSent, setMagicSent] = useState(false);
+  const [habeas, setHabeas] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +64,7 @@ function LoginPage() {
     }
     setError("");
     try {
-      await magicLink.mutateAsync({ email });
+      await magicLink.mutateAsync({ email, habeas_data: habeas });
       setMagicSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo enviar el link.");
@@ -105,8 +108,9 @@ function LoginPage() {
                 autoFocus
               />
             </Field>
+            <HabeasCheckbox checked={habeas} onChange={setHabeas} />
             {error && <ErrorBanner message={error} />}
-            <AuthButton disabled={magicLink.isPending}>
+            <AuthButton disabled={magicLink.isPending || !habeas}>
               {magicLink.isPending ? "Enviando…" : "Enviarme el link"}
             </AuthButton>
             <button
@@ -208,6 +212,8 @@ export function AuthShell({
   editorial?: string;
   children: React.ReactNode;
 }) {
+  const t = useT();
+  const { data: ciudad } = useCiudadStats();
   return (
     <BarrioProvider initialSlug="todos">
       <style>{`
@@ -284,7 +290,7 @@ export function AuthShell({
             )}
             {/* Stats pills */}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {["100K+ propiedades", "606 barrios", "12K+ negocios"].map(s => (
+              {(ciudad && ciudad.barrios_analizados > 0 ? [`${ciudad.barrios_analizados} ${t("barrios analizados", "neighborhoods analyzed")}`] : []).map(s => (
                 <span key={s} style={{ fontFamily: K.manrope, fontSize: ".68rem", fontWeight: 600, color: "rgba(255,255,255,.7)", background: "rgba(255,255,255,.1)", border: "1px solid rgba(255,255,255,.16)", padding: "4px 11px", borderRadius: 999 }}>
                   {s}
                 </span>

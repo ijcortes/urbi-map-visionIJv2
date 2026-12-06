@@ -29,6 +29,9 @@ def precio_para_nivel(zona_nivel: str, nivel: str | None) -> float:
 
 async def get_nivel_zona(conn, zona_nivel: str, zona_codigo: str) -> str:
     """Nivel A/B/C/D de la zona (analytics.zonas_nivel_precio). C si aún no está calculado."""
+    # La tabla la crea dbt (lunes 07:30): en un entorno nuevo aún no existe → nivel por defecto.
+    if await conn.fetchval("SELECT to_regclass('analytics.zonas_nivel_precio')") is None:
+        return NIVEL_DEFAULT
     nivel = await conn.fetchval(
         "SELECT nivel FROM analytics.zonas_nivel_precio WHERE zona_nivel = $1 AND zona_codigo = $2",
         zona_nivel, zona_codigo,

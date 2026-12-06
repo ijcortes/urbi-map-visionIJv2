@@ -51,9 +51,9 @@ Leyenda: ✅ probado local · 📖 leído en código, no ejecutado · 🔴 falla
 12. 🟡 Moneda/idioma/país del comprador no se guardan (clave para extranjeros).
 
 ## 1b. Conexión sitio→GHL (implementada y verificada en DEV, 2026-11-21)
-Best-effort (nunca bloquea la acción). Se sincroniza el agente a GHL tras: aprobar, asignar slot, marcar casa, pago de slot (checkout simulado y webhook `realtor_slot`). Tags reales: `agent`, `agent-<estado>`, `realtor-preferido`, `zona-<barrio|comuna>-<id>`, `realtor-casa`. Opp en pipeline Realtors: `new` → `paid` al activar. Owner con intake → Contact `owner` + `owner-intake-<estado>`.
+Best-effort (nunca bloquea la acción). Se sincroniza el agente a GHL tras: aprobar, asignar slot, marcar casa, pago de slot (checkout simulado y webhook `realtor_slot`). Tags reales: `agent`, `agent-<active|pending|rejected|inactive>`, `preferred-realtor`, `zone-<barrio|comuna>-<id>`, `house-realtor`. Opp en pipeline Realtors: `new` → `paid` al activar. Owner con intake → Contact `owner` + `owner-intake-<new|in-pool|assigned|in-verification|accepted|discarded>`.
 Webhook verificado: 401 sin secret, 200 con secret, idempotente por `pago_ref`, 404 agente inexistente.
-**Ampliado (2026-11-21, verificado en DEV):** rechazar/suspender agente → re-sync (tag `agent-rechazado|inactivo`); cron `run_realtor_slots` re-sincroniza agentes cuyo slot venció/se sembró (quita `zona-*`); intake aceptado/tomado del pool → `owner-intake-<estado>`; registro de usuario → Contact `buyer`; pasantía → Contact `pasante`; `/mi-negocio` → Contact `negocio-local`,`negocio-pendiente`. Verificado con contactos reales buyer y pasante (borrados). Sin verificar: cron, `/mi-negocio`, owner-intake. Sin hacer: ruteo de visita al realtor del slot, embajador/afiliado aprobar, vista de fallos de sync, reintentos.
+**Ampliado (2026-11-21, verificado en DEV):** rechazar/suspender agente → re-sync (tag `agent-rejected|inactive`); cron `run_realtor_slots` re-sincroniza agentes cuyo slot venció/se sembró (quita `zone-*`); intake aceptado/tomado del pool → `owner-intake-<status>`; registro de usuario → Contact `buyer`; pasantía → Contact `intern`; `/mi-negocio` → Contact `local-business`,`pending-business`. Verificado con contactos reales buyer y pasante (borrados). Sin verificar: cron, `/mi-negocio`, owner-intake. Sin hacer: ruteo de visita al realtor del slot, embajador/afiliado aprobar, vista de fallos de sync, reintentos.
 **Nota:** los pipelines reales hoy solo tienen `new`/`paid`; las etapas `approved/active/...` de abajo son propuesta, aún no existen en GHL.
 
 ## 2. Convenciones GHL (lo que hay que crear una vez)
@@ -63,7 +63,7 @@ Webhook verificado: 401 sin secret, 200 con secret, idempotente por `pago_ref`, 
 **Pipelines (existen):** Realtors `[new, paid]`, Negocios, Visitas, Embajadores (cada uno con `new`).
 **A agregar:** Realtors `[new, approved, active, paused, churned]`; Owners/Listings `[intake, asignado, aceptado, publicado, cerrado]`; Visitas `[pendiente, contactado, agendada, realizada, no_show]`.
 
-**Tags:** `agent`, `agent-pendiente|activo|suspendido|rechazado`, `realtor-casa`, `realtor-preferido`, `zona-barrio-<id>`, `owner`, `owner-intake-<estado>`, `buyer`, `renter`, `negocio-local`, `embajador`, `afiliado`, `pasante`, `agency-owner`, `agency-agent`.
+**Tags:** `agent`, `agent-pending|active|inactive|rejected`, `house-realtor`, `preferred-realtor`, `zone-barrio-<id>`, `owner`, `owner-intake-<status>`, `buyer`, `renter`, `local-business`, `referrer-ambassador`, `referrer-affiliate`, `intern`, `agency-owner`, `agency-agent`.
 
 **Custom fields (Contact):** `agent_estado`, `agent_zonas`, `es_realtor_casa`, `slot_vence`, `pago_ref`, `owner_listing_id`, `buyer_pais`, `buyer_idioma`, `buyer_intencion`.
 

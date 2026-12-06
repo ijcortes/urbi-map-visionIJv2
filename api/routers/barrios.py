@@ -1295,7 +1295,7 @@ SELECT
     NULL::text                    AS match_label,
     NULL::text[]                  AS match_razones
 FROM lraw l
-CROSS JOIN med
+LEFT JOIN med ON TRUE   -- barrio sin fila en barrios_mercado: sigue listando (B11)
 JOIN raw.barrios b                ON b.id = l.barrio_id
 JOIN analytics.listings_georef g  ON g.url = l.url
 WHERE ($2::text   IS NULL OR l.tipo_operacion = $2)

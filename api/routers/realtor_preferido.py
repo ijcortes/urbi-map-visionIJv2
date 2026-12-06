@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from api.db import get_pool
 from api.dependencies import get_current_user
 from api.limiter import limiter
-from api.routers.admin import require_admin
+from api.routers.admin import _audit, require_admin
 from api.utils import ghl_client
 from api.services import realtor_preferido_service as svc
 import logging
@@ -128,7 +128,7 @@ class AsignarIn(BaseModel):
 
 
 @router.post("/admin/asignar")
-async def admin_asignar(body: AsignarIn, admin: dict = Depends(require_admin), pool=Depends(get_pool)):
+async def admin_asignar(request: Request, body: AsignarIn, admin: dict = Depends(require_admin), pool=Depends(get_pool)):
     try:
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -137,15 +137,19 @@ async def admin_asignar(body: AsignarIn, admin: dict = Depends(require_admin), p
                                            body.tipo, body.meses, "admin")
     except svc.SlotError as e:
         raise HTTPException(status_code=409, detail=str(e))
+    await _audit(pool, admin, "asignar_slot", "realtor_preferido_slot", None,
+                 {"agent_id": body.agent_id, "zona_nivel": body.zona_nivel, "zona_codigo": body.zona_codigo,
+                  "tipo": body.tipo, "meses": body.meses}, request)
     ghl_client.spawn(ghl_client.sync_agent_safe(body.agent_id))
     return r
 
 
 @router.delete("/admin/slot/{slot_id}")
-async def admin_liberar(slot_id: str, admin: dict = Depends(require_admin), pool=Depends(get_pool)):
+async def admin_liberar(request: Request, slot_id: str, admin: dict = Depends(require_admin), pool=Depends(get_pool)):
     async with pool.acquire() as conn:
         if not await svc.liberar_slot(conn, slot_id):
             raise HTTPException(status_code=404, detail="Slot activo no encontrado")
+    await _audit(pool, admin, "liberar_slot", "realtor_preferido_slot", slot_id, None, request)
     return {"ok": True}
 
 
@@ -217,10 +221,35 @@ class CasaIn(BaseModel):
 
 
 @router.post("/admin/casa")
-async def admin_casa(body: CasaIn, admin: dict = Depends(require_admin), pool=Depends(get_pool)):
+async def admin_casa(request: Request, body: CasaIn, admin: dict = Depends(require_admin), pool=Depends(get_pool)):
     """Marca/desmarca al realtor de la casa que ocupa el preferido gratis de arranque (cron lo siembra)."""
     r = await pool.execute("UPDATE agent SET es_realtor_casa = $1 WHERE id = $2::uuid", body.es_realtor_casa, body.agent_id)
     if r.endswith(" 0"):
         raise HTTPException(status_code=404, detail="Agente no encontrado")
+    await _audit(pool, admin, "marcar_realtor_casa", "agent", body.agent_id, {"es_realtor_casa": body.es_realtor_casa}, request)
     ghl_client.spawn(ghl_client.sync_agent_safe(body.agent_id))
+    return {"ok": True}
+
+
+@router.get("/admin/pagos-huerfanos")
+async def admin_pagos_huerfanos(estado: str = "pendiente", admin: dict = Depends(require_admin), pool=Depends(get_pool)):
+    """Pagos cobrados que no activaron slot (zona llena / agente no encontrado): reasignar o reembolsar."""
+    rows = await pool.fetch(
+        "SELECT pago_ref, agent_id, agent_email, zona_nivel, zona_codigo, meses, motivo, estado, nota, created_at "
+        "FROM realtor_pago_huerfano WHERE estado = $1 ORDER BY created_at DESC LIMIT 200", estado)
+    return {"pagos": [dict(r) for r in rows]}
+
+
+class ResolverHuerfanoIn(BaseModel):
+    nota: str = Field(default="", max_length=500)
+
+
+@router.post("/admin/pagos-huerfanos/{pago_ref}/resolver")
+async def admin_resolver_huerfano(request: Request, pago_ref: str, body: ResolverHuerfanoIn, admin: dict = Depends(require_admin), pool=Depends(get_pool)):
+    r = await pool.execute(
+        "UPDATE realtor_pago_huerfano SET estado='resuelto', nota=$2, resuelto_at=now() "
+        "WHERE pago_ref=$1 AND estado='pendiente'", pago_ref, body.nota)
+    if r.endswith(" 0"):
+        raise HTTPException(status_code=404, detail="Pago pendiente no encontrado")
+    await _audit(pool, admin, "resolver_pago_huerfano", "realtor_pago_huerfano", pago_ref, {"nota": body.nota}, request)
     return {"ok": True}

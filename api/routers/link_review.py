@@ -4,12 +4,13 @@ GET  /api/v1/link-review/confirm?t=<token>  -> HTML confirmation page ONLY (neve
 POST /api/v1/link-review/confirm?t=<token>  -> performs the action (single-use, HMAC-signed, expiring)
 """
 import html
+import json
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
 from api.db import get_pool
-from api.limiter import limiter
+from api.limiter import client_ip, limiter
 from api.services import link_review as lr
 
 router = APIRouter()
@@ -63,6 +64,10 @@ async def confirm_action(request: Request, t: str = Query(...)):
             if not await lr.consume_token(conn, tok):
                 return _page("Link already used", f"<p>{_MSG['used']}</p>", 410)
             res = await lr.apply_decision(conn, tok["action"], str(tok["target"]), who="email-link", gen=tok["gen"])
+            await conn.execute(
+                "INSERT INTO admin_audit_log (admin_email, accion, entidad, entidad_id, detalle, ip) "
+                "VALUES ('email-link', $1, 'link_review', $2, $3::jsonb, $4)",
+                f"link_{tok['action']}", str(tok["target"]), json.dumps(res, default=str), client_ip(request))
     if tok["action"] == "keep":
         return _page("Kept", f"<p>Done. Kept: {res['kept']}. The link is shown again.</p>")
     return _page("Retired", f"<p>Done. Listings retired: {res['retired']} (already-decided items were skipped).</p>")

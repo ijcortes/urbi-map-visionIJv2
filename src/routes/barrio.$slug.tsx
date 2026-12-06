@@ -17,7 +17,7 @@ import { useListings } from '@/hooks/useBarrios'
 import { usePriceFormat } from '@/hooks/usePriceFormat'
 import { API_BASE_URL } from '@/config/api'
 import { formatDate } from '@/lib/format'
-import { seo } from '@/lib/seo'
+import { seo, placeLd } from '@/lib/seo'
 import { safeHref } from '@/lib/utils'
 import { K } from "@/design/tokens";
 import { categoriaNegocioLabel } from "@/lib/categorias_comunidad";
@@ -31,11 +31,12 @@ export const Route = createFileRoute('/barrio/$slug')({
   head: ({ params }) => {
     const b = BARRIOS.find((x) => x.slug === params.slug)
     const nombre = b?.nombre ?? params.slug.replace(/-/g, ' ')
-    return seo({
+    const base = seo({
       title: `${nombre} · Medellín Social`,
       description: `Eventos, propiedades, negocios y la gente de ${nombre}.`,
       path: `/barrio/${params.slug}`,
     })
+    return b ? { ...base, scripts: [placeLd(nombre, `/barrio/${params.slug}`, b.lat, b.lon)] } : base
   },
 })
 

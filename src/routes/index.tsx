@@ -11,6 +11,7 @@ import { useDeals } from '@/hooks/useDeals'
 import { useDirectorio } from '@/hooks/useDirectorio'
 import { useNoticias } from '@/hooks/useNoticias'
 import { useEventosSemana } from '@/hooks/useEventosSemana'
+import { useCiudadStats } from '@/hooks/useBarrios'
 import { HomeTourModal } from '@/components/HomeTourModal'
 import { API_ENDPOINTS } from '@/config/api'
 import { safeHref } from '@/lib/utils'
@@ -60,6 +61,7 @@ function HomeContent() {
     return () => clearInterval(id)
   }, [])
   const t = useT()
+  const { data: ciudad } = useCiudadStats()
   const catLabel = (cat: string) => categoriaNegocioLabel(cat, lang)
 
   const [nombre, setNombre] = useState('')
@@ -543,25 +545,29 @@ function HomeContent() {
                 )}
               </p>
 
-              {/* Financial metrics — Stripe-style */}
-              <div style={{ display: 'flex', gap: 0, marginBottom: 28, borderTop: `1.5px solid ${K.line}`, borderBottom: `1.5px solid ${K.line}`, padding: '20px 0' }}>
-                <div style={{ flex: 1, paddingRight: 22, borderRight: `1.5px solid ${K.line}` }}>
-                  <div style={{ fontFamily: K.manrope, fontSize: '.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1.2px', color: K.muted, marginBottom: 8 }}>
-                    {t('Arriendos desde', 'Rentals from')}
+              {/* Cifras reales (GET /stats/ciudad). Sin datos → no se muestra el bloque: nunca cifras fijas. */}
+              {ciudad && (ciudad.barrios_analizados > 0 || ciudad.yield_promedio != null) && (
+                <div data-testid="home-stats" style={{ display: 'flex', gap: 0, marginBottom: 28, borderTop: `1.5px solid ${K.line}`, borderBottom: `1.5px solid ${K.line}`, padding: '20px 0' }}>
+                  <div style={{ flex: 1, paddingRight: 22, borderRight: `1.5px solid ${K.line}` }}>
+                    <div style={{ fontFamily: K.manrope, fontSize: '.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1.2px', color: K.muted, marginBottom: 8 }}>
+                      {t('Barrios analizados', 'Neighborhoods analyzed')}
+                    </div>
+                    <div style={{ fontFamily: K.serif, fontSize: 'clamp(2rem, 4.5vw, 2.8rem)', fontWeight: 900, color: K.tealDeep, letterSpacing: '-1.5px', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
+                      {ciudad.barrios_analizados}
+                    </div>
                   </div>
-                  <div style={{ fontFamily: K.serif, fontSize: 'clamp(2rem, 4.5vw, 2.8rem)', fontWeight: 900, color: K.tealDeep, letterSpacing: '-1.5px', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
-                    $1.4M<span style={{ fontSize: '1rem', fontWeight: 500, color: K.muted, letterSpacing: 0 }}>/mes</span>
-                  </div>
+                  {ciudad.yield_promedio != null && (
+                    <div style={{ flex: 1, paddingLeft: 22 }}>
+                      <div style={{ fontFamily: K.manrope, fontSize: '.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1.2px', color: K.muted, marginBottom: 8 }}>
+                        {t('Yield bruto promedio', 'Avg. gross yield')}
+                      </div>
+                      <div style={{ fontFamily: K.serif, fontSize: 'clamp(2rem, 4.5vw, 2.8rem)', fontWeight: 900, color: K.coral, letterSpacing: '-1.5px', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
+                        {ciudad.yield_promedio.toFixed(1)}%
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div style={{ flex: 1, paddingLeft: 22 }}>
-                  <div style={{ fontFamily: K.manrope, fontSize: '.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1.2px', color: K.muted, marginBottom: 8 }}>
-                    {t('Yield promedio', 'Avg. yield')}
-                  </div>
-                  <div style={{ fontFamily: K.serif, fontSize: 'clamp(2rem, 4.5vw, 2.8rem)', fontWeight: 900, color: K.coral, letterSpacing: '-1.5px', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
-                    7.2%<span style={{ fontSize: '1rem', fontWeight: 500, color: K.muted, letterSpacing: 0 }}> EA</span>
-                  </div>
-                </div>
-              </div>
+              )}
 
               <a href="/map" style={{ fontFamily: K.manrope, display: 'inline-block', background: K.ink, color: '#fff', fontWeight: 800, padding: '13px 26px', borderRadius: 999, textDecoration: 'none', fontSize: '.92rem', alignSelf: 'flex-start', letterSpacing: '.2px' }}>
                 {t('Ver el mapa de inversión', 'Explore investment map')}

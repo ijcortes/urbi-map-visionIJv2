@@ -25,9 +25,9 @@ Uso (en crontab):
     python3 scripts/run_job.py <nombre_job> <cmd> [args...]
     p.ej.  python3 scripts/run_job.py refresh python3 scripts/refresh_data.py
 
-ponytail: sin timeout por-job — los scrapers pesados (metrocuadrado) corren horas
-y un tope global los mataría. Un cuelgue se ve igual en el ledger (finished_at
-NULL). Agregar timeout por-job si algún cuelgue real aparece.
+Timeout (B-12): JOB_TIMEOUT_S (def. 21600 = 6 h, holgado para los scrapers de
+horas). Pasado el tope se mata el hijo, se registra exit 124 y se alerta; antes un
+cuelgue dejaba el flock tomado y saltaba todas las corridas siguientes en silencio.
 """
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import sys
 import time
 import urllib.request
@@ -150,6 +151,13 @@ def _acquire_lock(job: str):
         return open(os.devnull)
 
 
+def _job_timeout() -> float:
+    try:
+        return float(os.getenv("JOB_TIMEOUT_S", "21600"))
+    except ValueError:
+        return 21600.0
+
+
 def run(job: str, cmd: list[str]) -> int:
     lock = _acquire_lock(job)
     if lock is None:
@@ -171,11 +179,24 @@ def run(job: str, cmd: list[str]) -> int:
         return 127
 
     assert proc.stdout is not None
+    timed_out = threading.Event()
+
+    def _kill():
+        timed_out.set()
+        proc.kill()
+
+    timer = threading.Timer(_job_timeout(), _kill)
+    timer.daemon = True
+    timer.start()
     for line in proc.stdout:
         sys.stdout.write(line)   # → logfile del crontab (full log mientras viva el contenedor)
         sys.stdout.flush()
         tail.append(line)
     code = proc.wait()
+    timer.cancel()
+    if timed_out.is_set():
+        code = 124
+        tail.append(f"[run_job] TIMEOUT: {job} superó {_job_timeout():.0f}s y fue terminado\n")
     dur = time.monotonic() - t0
     tail_str = "".join(tail)
 

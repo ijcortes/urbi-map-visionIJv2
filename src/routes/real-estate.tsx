@@ -7,6 +7,7 @@ import { apiFetch } from '@/lib/apiClient'
 import { API_ENDPOINTS } from '@/config/api'
 import type { ApiListingsResponse, ApiListing } from '@/lib/adapters'
 import { ComunidadLayout } from '@/components/comunidad/ComunidadLayout'
+import { useCiudadStats } from '@/hooks/useBarrios'
 import { K as TOKENS } from "@/design/tokens";
 
 export const Route = createFileRoute('/real-estate')({
@@ -398,10 +399,11 @@ function ListingsDestacadosSection() {
 // ── Section 3: La historia ─────────────────────────────────────────────────────
 
 function HistoriaSection() {
+  const { data: ciudad } = useCiudadStats()
+  // Solo cifras que la API entrega; sin datos, el bloque queda con lo que no es numérico.
   const metrics = [
-    { val: '54K+',  lbl: 'listings activos' },
-    { val: '606',   lbl: 'barrios mapeados'  },
-    { val: '12K+',  lbl: 'negocios locales'  },
+    ...(ciudad && ciudad.barrios_analizados > 0 ? [{ val: String(ciudad.barrios_analizados), lbl: 'barrios analizados' }] : []),
+    ...(ciudad && ciudad.oportunidades_activas > 0 ? [{ val: String(ciudad.oportunidades_activas), lbl: 'oportunidades detectadas' }] : []),
     { val: 'reales', lbl: 'datos verificados' },
   ]
 

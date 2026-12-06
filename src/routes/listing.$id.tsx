@@ -1,5 +1,6 @@
+import { AgenteOnly } from "@/components/LockedField";
 import { Name } from "@/lib/i18n";
-import { seo } from "@/lib/seo";
+import { seo, listingLd } from "@/lib/seo";
 import { useEffect } from "react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { RouteError, RoutePending } from "@/components/RouteStates";
@@ -62,6 +63,7 @@ export const Route = createFileRoute("/listing/$id")({
     const img = l.foto_principal || l.fotos?.[0];
     return {
       ...base,
+      scripts: [listingLd(l, path, title, description)],
       meta: [
         ...base.meta,
         { property: "og:type", content: "website" },
@@ -232,7 +234,7 @@ export function ListingDetailContent({
       : null;
 
   const waText = encodeURIComponent(
-    `Hola, me interesa este listing en ${listing.barrio_nombre ?? ""} de ${formatPrice(listing.precio_cop)}. ID: ${listing.id}`,
+    `Hola, me interesa este inmueble en ${listing.barrio_nombre ?? ""} de ${formatPrice(listing.precio_cop)}. ID: ${listing.id}`,
   );
   const waUrl = `https://wa.me/+573122502394?text=${waText}`;
 
@@ -486,12 +488,14 @@ export function ListingDetailContent({
                   <div className="mt-1 text-xs text-muted-foreground">
                     Simulación detallada con costos, impuestos y proyecciones — próximamente
                   </div>
-                  <Link
-                    to="/simulador"
-                    className="mt-3 inline-block text-xs text-primary underline"
-                  >
-                    Usar simulador completo →
-                  </Link>
+                  <AgenteOnly>
+                    <Link
+                      to="/simulador"
+                      className="mt-3 inline-block text-xs text-primary underline"
+                    >
+                      Usar simulador completo →
+                    </Link>
+                  </AgenteOnly>
                 </div>
                 </>
               </section>
