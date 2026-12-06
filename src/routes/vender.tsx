@@ -910,10 +910,10 @@ function ProCtaBlock({
             textDecoration: "none",
           }}
         >
-          Publicar listing patrocinado →
+          Publicar gratis →
         </a>
         <p style={{ fontSize: 12, color: K.muted, margin: 0 }}>
-          Pago único · $1,000 USD por listing
+          Publicar es gratis. El Listing Destacado de pago aún no está disponible.
         </p>
       </div>
     </div>
@@ -1037,10 +1037,10 @@ function ProTeaserInline({
             textDecoration: "none",
           }}
         >
-          Publicar con destacado →
+          Publicar gratis →
         </a>
         <p style={{ fontSize: 11, color: K.muted, margin: 0 }}>
-          Pago único · $1,000 USD por listing
+          Publicar es gratis. El Listing Destacado de pago aún no está disponible.
         </p>
       </div>
     </div>
@@ -1194,8 +1194,7 @@ function CTAFinalSection() {
             Publicar mi propiedad →
           </Link>
           <Link
-            to="/conectar-agente"
-            search={{ listing_id: "" }}
+            to="/agentes"
             style={{
               display: "inline-block",
               border: "2px solid rgba(255,255,255,0.5)",
@@ -1207,7 +1206,7 @@ function CTAFinalSection() {
               textDecoration: "none",
             }}
           >
-            Hablar con un agente
+            Ver agentes verificados
           </Link>
         </div>
       </div>

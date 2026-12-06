@@ -10,12 +10,26 @@ import uuid
 from typing import Any
 
 import logging
+import os
 
-from api.cache import insert_listing_into_cache
+from api.cache import insert_listing_into_cache, remove_listing_from_cache
 from api.services.listing_service import transition
 from api.utils import ghl_client
+from api.utils.email import notify_owner_listing_aprobado, notify_owner_listing_rechazado
 
 logger = logging.getLogger(__name__)
+
+
+async def _owner_email_y_direccion(pool: Any, listing_id: str):
+    try:
+        row = await pool.fetchrow(
+            "SELECT COALESCE(o.email, u.email) AS email, l.direccion_aprox AS direccion "
+            "FROM listing l LEFT JOIN owner o ON o.id = l.owner_id "
+            "LEFT JOIN usuarios u ON u.id = o.usuario_id WHERE l.id = $1", listing_id)
+    except Exception:
+        logger.exception("moderacion: no se pudo leer el email del dueño de %s", listing_id)
+        return None, None
+    return (row["email"], row["direccion"]) if row and row["email"] else (None, None)
 
 
 async def aprobar(listing: Any, moderador_id: str, pool: Any) -> None:
@@ -38,6 +52,12 @@ async def aprobar(listing: Any, moderador_id: str, pool: Any) -> None:
     except Exception:
         logger.exception("aprobar: insert_listing_into_cache falló para %s", listing.id)
     ghl_client.spawn(ghl_client.sync_listing(listing.id))
+    email, direccion = await _owner_email_y_direccion(pool, listing.id)
+    if email:
+        ghl_client.spawn(notify_owner_listing_aprobado(
+            email, direccion or "", os.getenv("APP_URL", "https://medellin.social")))
+
+
 async def rechazar(listing: Any, moderador_id: str, motivo: str, pool: Any) -> None:
     """en_revision → rechazado + bitácora con el motivo."""
     if not motivo:
@@ -54,3 +74,11 @@ async def rechazar(listing: Any, moderador_id: str, motivo: str, pool: Any) -> N
             str(uuid.uuid4()), listing.id, motivo, moderador_id,
         )
     ghl_client.spawn(ghl_client.sync_listing(listing.id))
+    try:
+        await remove_listing_from_cache(pool, listing.id)
+    except Exception:
+        logger.exception("rechazar: remove_listing_from_cache falló para %s", listing.id)
+    email, direccion = await _owner_email_y_direccion(pool, listing.id)
+    if email:
+        ghl_client.spawn(notify_owner_listing_rechazado(
+            email, direccion or "", motivo, os.getenv("APP_URL", "https://medellin.social")))

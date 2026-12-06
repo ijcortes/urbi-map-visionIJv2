@@ -309,3 +309,22 @@ async def notify_agente_solicitud_recibida(email: str, nombre: str) -> None:
       <p>Hola {esc(nombre)}, la revisamos y te avisamos por correo apenas esté aprobada.</p>
     """)
     await send_email(email, "Recibimos tu solicitud de agente · Medellín Social", html)
+
+
+async def notify_owner_listing_aprobado(email: str, direccion: str, app_url: str) -> None:
+    html = _wrap(f"""
+      <h3 style="color:#1D9E75">¡Tu propiedad ya está publicada!</h3>
+      <p>Revisamos <strong>{esc(direccion or 'tu propiedad')}</strong> y ya aparece en el mapa de Medellín Social.</p>
+      <p><a href="{safe_url(app_url)}/mis-propiedades" style="color:#085041;font-weight:600">Ver mis propiedades</a></p>
+    """)
+    await send_email(email, "Tu propiedad fue aprobada · Medellín Social", html)
+
+
+async def notify_owner_listing_rechazado(email: str, direccion: str, motivo: str, app_url: str) -> None:
+    html = _wrap(f"""
+      <h3 style="color:#b45309">Tu publicación necesita cambios</h3>
+      <p>No pudimos publicar <strong>{esc(direccion or 'tu propiedad')}</strong>.</p>
+      <p><strong>Motivo:</strong> {esc(motivo)}</p>
+      <p><a href="{safe_url(app_url)}/mis-propiedades" style="color:#085041;font-weight:600">Ver mis propiedades</a></p>
+    """)
+    await send_email(email, "Tu publicación necesita cambios · Medellín Social", html)

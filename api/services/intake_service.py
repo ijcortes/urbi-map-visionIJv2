@@ -211,11 +211,11 @@ async def aceptar_intake(
                 await conn.execute(
                     """
                     INSERT INTO listing (
-                        id, slug, agency_id, agent_id, estado, geom, municipio, barrio,
+                        id, slug, owner_id, agency_id, agent_id, estado, geom, municipio, barrio,
                         direccion_aprox, mostrar_exacto, operacion, precio, moneda,
                         tipo_inmueble, area_m2, habitaciones, banos, created_at, updated_at
                     ) VALUES (
-                        $1, $2, $3, $4, 'borrador', ST_GeomFromText($5, 4326), $6, $7, $8,
+                        $1, $2, $15::uuid, $3, $4, 'borrador', ST_GeomFromText($5, 4326), $6, $7, $8,
                         FALSE, $9, $10, 'COP', $11, $12, $13, $14, NOW(), NOW()
                     )
                     """,
@@ -223,6 +223,7 @@ async def aceptar_intake(
                     intake.municipio, intake.barrio, intake.direccion_aprox,
                     intake.operacion, precio, intake.tipo_inmueble,
                     intake.area_m2, intake.habitaciones, intake.banos,
+                    str(getattr(intake, "owner_id", None)) if getattr(intake, "owner_id", None) else None,
                 )
                 res = await conn.execute(
                     "UPDATE intake SET listing_id = $1, estado = 'aceptado' "

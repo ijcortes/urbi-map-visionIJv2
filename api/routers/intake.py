@@ -194,7 +194,7 @@ async def aceptar_intake_endpoint(
     async with pool.acquire() as conn:
         # ST_AsText: aceptar_intake re-inserta la geom vía ST_GeomFromText (WKT).
         row = await conn.fetchrow(
-            "SELECT id, estado, agent_id, listing_id, zona_codigo, municipio, "
+            "SELECT id, estado, agent_id, owner_id, listing_id, zona_codigo, municipio, "
             "barrio, direccion_aprox, operacion, precio_esperado, tipo_inmueble, "
             "area_m2, habitaciones, banos, declaraciones, ST_AsText(geom) AS geom "
             "FROM intake WHERE id = $1",
